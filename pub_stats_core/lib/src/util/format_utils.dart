@@ -1,3 +1,5 @@
+final _trailingZeros = RegExp(r'0*$');
+
 String formatLargeNum(num? number) {
   if (number == null) return 'null';
 
@@ -25,7 +27,7 @@ String formatLargeNum(num? number) {
 
   if (formatted.contains('.')) {
     // Remove trailing zeros
-    formatted = formatted.replaceAll(RegExp(r'0*$'), '');
+    formatted = formatted.replaceAll(_trailingZeros, '');
   }
 
   final sign = number < 0 ? '-' : '';

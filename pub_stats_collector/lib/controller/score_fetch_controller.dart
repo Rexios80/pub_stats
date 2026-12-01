@@ -10,15 +10,23 @@ import 'package:pub_stats_core/pub_stats_core.dart';
 class ScoreFetchController {
   final _pub = PubRepo();
   final DatabaseRepo _database;
-  final Map<String, List<AlertConfig>> _alertConfigs;
-  final Map<String, PackageData> _data;
-  final _updates = <String, dynamic>{};
+  final Future<Map<String, List<AlertConfig>>> _alertConfigsFuture;
 
-  ScoreFetchController(this._database, this._alertConfigs, this._data);
+  ScoreFetchController(this._database, this._alertConfigsFuture);
 
   Future<void> fetchScores() async {
     final startTime = DateTime.timestamp();
-    final fetched = await _pub.fetchAllData();
+
+    final (alertConfigs, previousDataMap, fetched) = await (
+      _alertConfigsFuture,
+      _database.readPackageData(),
+      _pub.fetchAllData(),
+    ).wait;
+
+    final now = DateTime.timestamp();
+    final hourKey = now.hoursSinceEpoch;
+    final secondKey = now.secondsSinceEpoch;
+    final batcher = _database.createBatcher();
 
     var mostDependedName = '';
     var mostDependedCount = 0;
@@ -49,7 +57,7 @@ class ScoreFetchController {
         numDependents: numDependents,
       );
 
-      final previousData = _data[package];
+      final previousData = previousDataMap[package];
       final diff = data.diffFrom(
         previousData,
         failedPackages: fetched.failedPackages,
@@ -57,6 +65,7 @@ class ScoreFetchController {
 
       _collectPackageAlerts(
         pendingAlerts,
+        alertConfigs: alertConfigs,
         package: package,
         data: data,
         diff: diff,
@@ -80,22 +89,20 @@ class ScoreFetchController {
             )
           : null;
 
-      _updates.addAll(
-        _database.packageUpdates(
-          package,
-          data: data,
-          score: miniScore,
-          diff: _trackedDiff(diff),
-        ),
+      batcher.addPackageUpdate(
+        package,
+        data: data,
+        previousData: previousData,
+        score: miniScore,
+        diff: _trackedDiff(diff),
+        hourKey: hourKey,
+        secondKey: secondKey,
       );
     }
 
     if (mostDependedName.isNotEmpty) {
       print('Most depended package: $mostDependedName');
     }
-
-    await _sendPendingAlerts(pendingAlerts);
-    await _database.update(_updates);
 
     final globalStats = GlobalStats(
       packageCount: fetched.packageCount,
@@ -106,20 +113,25 @@ class ScoreFetchController {
       lastUpdated: DateTime.timestamp(),
     );
 
-    await _database.writeGlobalStats(globalStats);
+    await (
+      batcher.flush().then((_) => _database.writeGlobalStats(globalStats)),
+      _sendPendingAlerts(pendingAlerts),
+    ).wait;
+
     print('Global stats:');
     print(globalStats.toJson());
 
     final duration = DateTime.timestamp().difference(startTime);
     print('Package processing completed in ${duration.inSeconds} seconds');
 
-    for (final config in _alertConfigs['.system'] ?? <AlertConfig>[]) {
-      await AlertHandler.instance.sendGlobalStatsAlert(
-        config: config,
-        stats: globalStats,
-        duration: duration,
-      );
-    }
+    await Future.wait([
+      for (final config in alertConfigs['.system'] ?? <AlertConfig>[])
+        AlertHandler.instance.sendGlobalStatsAlert(
+          config: config,
+          stats: globalStats,
+          duration: duration,
+        ),
+    ]);
     print('System alerts sent');
   }
 
@@ -137,6 +149,7 @@ class ScoreFetchController {
 
   void _collectPackageAlerts(
     List<PendingAlert> pendingAlerts, {
+    required Map<String, List<AlertConfig>> alertConfigs,
     required String package,
     required PackageData data,
     required PackageDataDiff diff,
@@ -147,10 +160,10 @@ class ScoreFetchController {
     if (data.isDiscontinued) return;
 
     final publisher = data.publisher;
-    final packageConfigs = _alertConfigs[package];
+    final packageConfigs = alertConfigs[package];
     final publisherConfigs = publisher == null
         ? null
-        : _alertConfigs['publisher:$publisher'];
+        : alertConfigs['publisher:$publisher'];
     if (packageConfigs == null && publisherConfigs == null) return;
 
     final warnings =

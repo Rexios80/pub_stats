@@ -7,7 +7,7 @@ import 'package:pub_stats_core/pub_stats_core.dart';
 
 class DatabaseBatcher {
   static const _maxBatchEntries = 3000;
-  static const _maxBatchWeight = 50000;
+  static const _maxBatchWeight = 20000;
 
   static bool _setsEqual(Set<String> a, Set<String> b) {
     if (identical(a, b)) return true;
@@ -27,6 +27,10 @@ class DatabaseBatcher {
   DatabaseBatcher(this._root);
 
   void _set(String path, JSAny? value, {int weight = 1}) {
+    if (_count > 0 &&
+        (_count >= _maxBatchEntries || _weight + weight > _maxBatchWeight)) {
+      _flushBatch();
+    }
     _batch[path] = value;
     _count++;
     _weight += weight;
@@ -59,7 +63,11 @@ class DatabaseBatcher {
       _set('stats/$package/$hourKey', score.toJson().jsify());
     }
     if (diff != null) {
-      _set('diffs/$package/$secondKey', diff.toJson().toJS);
+      final dependentsDiff = diff[PackageDataField.dependents];
+      final diffWeight = dependentsDiff is SetDiff
+          ? 1 + dependentsDiff.added.length + dependentsDiff.removed.length
+          : 1;
+      _set('diffs/$package/$secondKey', diff.toJson().toJS, weight: diffWeight);
     }
   }
 

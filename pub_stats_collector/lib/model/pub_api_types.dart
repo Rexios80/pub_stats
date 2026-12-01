@@ -15,11 +15,11 @@ extension type JsLatestPackage._(JSObject _) implements JSObject {
 }
 
 extension type JsPackageScore._(JSObject _) implements JSObject {
-  external int? get grantedPoints;
-  external int? get maxPoints;
+  external JSNumber? get grantedPoints;
+  external JSNumber? get maxPoints;
   external int get likeCount;
-  external double? get popularityScore;
-  external int? get downloadCount30Days;
+  external JSNumber? get popularityScore;
+  external JSNumber? get downloadCount30Days;
   external JSArray<JSString>? get tags;
 }
 

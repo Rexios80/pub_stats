@@ -301,7 +301,7 @@ class PubRepo {
   }
 
   ParsedScore _parseScore(JsPackageScore raw) {
-    final popularityScore = raw.popularityScore;
+    final popularityScore = raw.popularityScore?.toDartDouble;
     final legacyPopularityScore = popularityScore == null
         ? null
         : (popularityScore * 100).round();
@@ -328,11 +328,11 @@ class PubRepo {
     }
 
     return ParsedScore(
-      grantedPoints: raw.grantedPoints,
-      maxPoints: raw.maxPoints,
+      grantedPoints: raw.grantedPoints?.toDartInt,
+      maxPoints: raw.maxPoints?.toDartInt,
       likeCount: raw.likeCount,
       legacyPopularityScore: legacyPopularityScore,
-      downloadCount: raw.downloadCount30Days,
+      downloadCount: raw.downloadCount30Days?.toDartInt,
       publisher: publisher,
       isFlutterFavorite: isFlutterFavorite,
       isDiscontinued: isDiscontinued,

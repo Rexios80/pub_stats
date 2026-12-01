@@ -43,18 +43,18 @@ class DatabaseRepo {
           : {for (var j = 0; j < depLen; j++) jsDeps![j].toDart};
 
       result[pkg] = PackageData(
-        publisher: entry.p,
+        publisher: entry.p?.toDart,
         version: entry.v,
         likeCount: entry.lc,
-        legacyPopularityScore: entry.ps,
-        popularityScore: entry.ps2,
-        downloadCount: entry.dc,
+        legacyPopularityScore: entry.ps?.toDartInt,
+        popularityScore: entry.ps2?.toDartInt,
+        downloadCount: entry.dc?.toDartInt,
         isDiscontinued: entry.id,
         isUnlisted: entry.iu,
         isFlutterFavorite: entry.iff,
         dependents: deps,
-        overallRank: entry.n,
-        numDependents: entry.nd,
+        overallRank: entry.n?.toDartInt,
+        numDependents: entry.nd?.toDartInt,
       );
     }
 

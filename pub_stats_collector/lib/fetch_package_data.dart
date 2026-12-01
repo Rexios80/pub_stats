@@ -22,18 +22,14 @@ Future<express.Response> fetchPackageData(express.Response response) async {
   var alertConfigs = <String, List<AlertConfig>>{};
 
   try {
-    final rawConfigs = await database.readAlertConfigs();
-    alertConfigs = <String, List<AlertConfig>>{};
-    for (final config in rawConfigs.values.expand((e) => e)) {
-      alertConfigs.update(
-        config.slug,
-        (value) => value..add(config),
-        ifAbsent: () => [config],
-      );
-    }
-
-    final data = await database.readPackageData();
-    final controller = ScoreFetchController(database, alertConfigs, data);
+    final alertConfigsFuture = database.readAlertConfigs().then((rawConfigs) {
+      final parsed = <String, List<AlertConfig>>{};
+      for (final config in rawConfigs.values.expand((e) => e)) {
+        (parsed[config.slug] ??= []).add(config);
+      }
+      return alertConfigs = parsed;
+    });
+    final controller = ScoreFetchController(database, alertConfigsFuture);
 
     await controller.fetchScores().timeout(
       timeout,
@@ -43,12 +39,10 @@ Future<express.Response> fetchPackageData(express.Response response) async {
     print(e);
     print(stacktrace);
 
-    for (final config in alertConfigs['.system'] ?? <AlertConfig>[]) {
-      await AlertHandler.instance.sendSystemErrorAlert(
-        config: config,
-        error: e,
-      );
-    }
+    await Future.wait([
+      for (final config in alertConfigs['.system'] ?? <AlertConfig>[])
+        AlertHandler.instance.sendSystemErrorAlert(config: config, error: e),
+    ]);
 
     process.exit(1.toJS);
   }

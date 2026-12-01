@@ -40,6 +40,8 @@ class SetDiff extends Diff {
 
   const SetDiff._({this.added = const {}, this.removed = const {}});
 
+  const SetDiff.fromParts({this.added = const {}, this.removed = const {}});
+
   SetDiff(Set<Object> before, Set<Object> after)
     : added = after.difference(before),
       removed = before.difference(after);
@@ -68,7 +70,8 @@ class LargeNumDiff extends Diff {
   const LargeNumDiff(this.before, this.after);
 
   @override
-  bool get different => formatLargeNum(before) != formatLargeNum(after);
+  bool get different =>
+      before != after && formatLargeNum(before) != formatLargeNum(after);
 
   @override
   String get text => '${formatLargeNum(before)} -> ${formatLargeNum(after)}';

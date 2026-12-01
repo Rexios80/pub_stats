@@ -34,33 +34,68 @@ sealed class PackageData with _$PackageData {
   }) {
     if (before == null) return {};
 
-    // Do not count dependent removal for packages that failed to fetch
-    final failedDependents = before.dependents.intersection(failedPackages);
-    final afterDependents = {...dependents, ...failedDependents};
+    final downloadDiff = before.downloadCount != downloadCount
+        ? LargeNumDiff(before.downloadCount, downloadCount)
+        : null;
+    final dependentsDiff = _diffDependents(
+      before.dependents,
+      dependents,
+      failedPackages,
+    );
 
     return {
-      PackageDataField.publisher: StringDiff(before.publisher, publisher),
-      PackageDataField.version: StringDiff(before.version, version),
-      PackageDataField.likeCount: StringDiff(before.likeCount, likeCount),
-      PackageDataField.popularityScore: StringDiff(
-        before.popularityScore,
-        popularityScore,
-      ),
-      PackageDataField.downloadCount: LargeNumDiff(
-        before.downloadCount,
-        downloadCount,
-      ),
-      PackageDataField.isDiscontinued: StringDiff(
-        before.isDiscontinued,
-        isDiscontinued,
-      ),
-      PackageDataField.isUnlisted: StringDiff(before.isUnlisted, isUnlisted),
-      PackageDataField.isFlutterFavorite: StringDiff(
-        before.isFlutterFavorite,
-        isFlutterFavorite,
-      ),
-      PackageDataField.dependents: SetDiff(before.dependents, afterDependents),
-    }..removeWhere((key, value) => !value.different);
+      if (before.publisher != publisher)
+        PackageDataField.publisher: StringDiff(before.publisher, publisher),
+      if (before.version != version)
+        PackageDataField.version: StringDiff(before.version, version),
+      if (before.likeCount != likeCount)
+        PackageDataField.likeCount: StringDiff(before.likeCount, likeCount),
+      if (before.popularityScore != popularityScore)
+        PackageDataField.popularityScore: StringDiff(
+          before.popularityScore,
+          popularityScore,
+        ),
+      if (downloadDiff != null && downloadDiff.different)
+        PackageDataField.downloadCount: downloadDiff,
+      if (before.isDiscontinued != isDiscontinued)
+        PackageDataField.isDiscontinued: StringDiff(
+          before.isDiscontinued,
+          isDiscontinued,
+        ),
+      if (before.isUnlisted != isUnlisted)
+        PackageDataField.isUnlisted: StringDiff(before.isUnlisted, isUnlisted),
+      if (before.isFlutterFavorite != isFlutterFavorite)
+        PackageDataField.isFlutterFavorite: StringDiff(
+          before.isFlutterFavorite,
+          isFlutterFavorite,
+        ),
+      PackageDataField.dependents: ?dependentsDiff,
+    };
+  }
+
+  static SetDiff? _diffDependents(
+    Set<String> before,
+    Set<String> after,
+    Set<String> failedPackages,
+  ) {
+    // Do not count dependent removal for packages that failed to fetch
+    final hasFailed = failedPackages.isNotEmpty;
+    Set<Object>? added;
+    for (final dep in after) {
+      if (!before.contains(dep)) (added ??= {}).add(dep);
+    }
+    Set<Object>? removed;
+    for (final dep in before) {
+      if (!after.contains(dep) &&
+          (!hasFailed || !failedPackages.contains(dep))) {
+        (removed ??= {}).add(dep);
+      }
+    }
+    if (added == null && removed == null) return null;
+    return SetDiff.fromParts(
+      added: added ?? const {},
+      removed: removed ?? const {},
+    );
   }
 }
 

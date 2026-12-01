@@ -9,3 +9,6 @@ workspace:
   - pub_stats
   - pub_stats_collector
   - pub_stats_core
+
+dependency_overrides:
+  analyzer: ^13.3.0

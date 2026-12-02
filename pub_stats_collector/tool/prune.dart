@@ -15,7 +15,7 @@ void main() {
   for (final package in packages.keys) {
     final scoresJson = packages[package] as Map<String, dynamic>;
     final scores = scoresJson.map(
-      (k, v) => MapEntry(k, MiniPackageScore.fromJson(v as List)),
+      (k, v) => MapEntry(k, MiniPackageScore.fromJson(v as String)),
     );
 
     final before = scores.length;

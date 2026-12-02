@@ -53,27 +53,16 @@ class ScoreSnapshot {
   final MiniPackageScore score;
 
   factory ScoreSnapshot.fromEntry(String key, Object? value) {
-    final timestamp = timeFromStatKey(key);
-    if (value is Map && value.keys.any((item) => int.tryParse(item.toString()) == null)) {
-      final json = asStringMap(value);
-      return ScoreSnapshot(
-        timestamp: timestamp,
-        score: MiniPackageScore(
-          likeCount: (json['l'] as num?)?.toInt() ?? 0,
-          legacyPopularityScore: (json['p'] as num?)?.toInt(),
-          popularityScore: (json['p2'] as num?)?.toInt(),
-          downloadCount: (json['d'] as num?)?.toInt(),
-        ),
-      );
-    }
-
-    return ScoreSnapshot(timestamp: timestamp, score: MiniPackageScore.fromJson(asList(value)));
+    return ScoreSnapshot(
+      timestamp: timeFromStatKey(key),
+      score: MiniPackageScore.fromJson(value as String),
+    );
   }
 
   factory ScoreSnapshot.fromJson(Map<String, dynamic> json) {
     return ScoreSnapshot(
       timestamp: DateTime.fromMillisecondsSinceEpoch((json['t'] as num).toInt()),
-      score: MiniPackageScore.fromJson(json['s'] as List),
+      score: MiniPackageScore.fromJson(json['s'] as String),
     );
   }
 
@@ -126,16 +115,6 @@ class SnackMessage {
   final String text;
   final String? actionLabel;
   final void Function()? action;
-}
-
-List<dynamic> asList(Object? value) {
-  if (value is List) return value;
-  if (value is Map) {
-    final entries = value.entries.toList()
-      ..sort((a, b) => int.parse(a.key.toString()).compareTo(int.parse(b.key.toString())));
-    return entries.map((entry) => entry.value).toList();
-  }
-  throw FormatException('Expected a list');
 }
 
 Map<String, dynamic> asStringMap(Object? value) {

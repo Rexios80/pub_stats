@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_router/jaspr_router.dart';
+import 'package:pub_stats_core/pub_stats_core.dart';
 import 'package:web/web.dart' as web;
 
 import '../app_controller.dart';
 import '../app_scope.dart';
 import '../components/widgets.dart';
 import '../format.dart';
-import '../models.dart';
 
 class AlertsPage extends StatefulComponent {
   const AlertsPage({super.key});
@@ -20,13 +20,13 @@ class AlertsPage extends StatefulComponent {
 
 class _AlertsPageState extends State<AlertsPage> {
   var _watch = _Watch.package;
-  var _channel = _Channel.discord;
+  var _channel = AlertConfigType.discord;
   var _name = '';
   var _extra = '';
   var _suggestOpen = false;
   var _active = 0;
   var _fieldsOpen = false;
-  final _ignored = <String>{};
+  final _ignored = <PackageDataField>{};
   var _saving = false;
   var _signingIn = false;
 
@@ -119,7 +119,7 @@ class _AlertsPageState extends State<AlertsPage> {
         : const <String>[];
     final active = matches.isEmpty ? 0 : _active.clamp(0, matches.length - 1);
     final extraError = _extraError;
-    final fieldsMissing = _watch != _Watch.system && _ignored.length >= packageFields.length;
+    final fieldsMissing = _watch != _Watch.system && _ignored.length >= PackageDataField.values.length;
     final label = _watch == _Watch.publisher ? 'Publisher name' : 'Package name';
 
     return form(
@@ -170,7 +170,7 @@ class _AlertsPageState extends State<AlertsPage> {
               classes: 'spans',
               attributes: {'role': 'group', 'aria-label': 'Where to send alerts'},
               [
-                for (final channel in _Channel.values)
+                for (final channel in AlertConfigType.values)
                   button(
                     classes: _channel == channel ? 'span active' : 'span',
                     type: ButtonType.button,
@@ -186,7 +186,7 @@ class _AlertsPageState extends State<AlertsPage> {
               value: _extra,
               attributes: {
                 'placeholder': _channel.placeholder,
-                'aria-label': _channel.inputLabel,
+                'aria-label': _channel.extraLabel,
                 'autocomplete': 'off',
                 'autocapitalize': 'off',
                 'spellcheck': 'false',
@@ -218,7 +218,7 @@ class _AlertsPageState extends State<AlertsPage> {
                 div(
                   classes: 'field-chips',
                   [
-                    for (final field in packageFields)
+                    for (final field in PackageDataField.values)
                       button(
                         classes: _ignored.contains(field) ? 'choice' : 'choice on',
                         type: ButtonType.button,
@@ -230,7 +230,7 @@ class _AlertsPageState extends State<AlertsPage> {
                             _ignored.add(field);
                           }
                         }),
-                        [.text(_fieldLabel(field))],
+                        [.text(field.label)],
                       ),
                   ],
                 ),
@@ -395,7 +395,7 @@ class _AlertsPageState extends State<AlertsPage> {
     });
   }
 
-  void _setChannel(_Channel channel) {
+  void _setChannel(AlertConfigType channel) {
     if (channel == _channel) return;
     setState(() {
       _channel = channel;
@@ -429,8 +429,8 @@ class _AlertsPageState extends State<AlertsPage> {
     final extra = _extra.trim();
     if (extra.isEmpty) return null;
     return switch (_channel) {
-      _Channel.discord => isDiscordWebhook(extra) ? null : 'Paste a discord.com/api/webhooks URL',
-      _Channel.telegram => isTelegramChatId(extra) ? null : 'Use a numeric chat ID, like -1001234567890',
+      AlertConfigType.discord => isDiscordWebhook(extra) ? null : 'Paste a discord.com/api/webhooks URL',
+      AlertConfigType.telegram => isTelegramChatId(extra) ? null : 'Use a numeric chat ID, like -1001234567890',
     };
   }
 
@@ -446,7 +446,7 @@ class _AlertsPageState extends State<AlertsPage> {
     if (_watch != _Watch.system && _slugName.isEmpty) return false;
     if (_nameError != null) return false;
     if (_extra.trim().isEmpty || _extraError != null) return false;
-    if (_watch != _Watch.system && _ignored.length >= packageFields.length) return false;
+    if (_watch != _Watch.system && _ignored.length >= PackageDataField.values.length) return false;
     return true;
   }
 
@@ -458,7 +458,7 @@ class _AlertsPageState extends State<AlertsPage> {
     try {
       added = await controller.addAlert(
         slug: _slug,
-        type: _channel.name,
+        type: _channel,
         extra: _extra,
         ignore: _watch == _Watch.system ? const {} : Set.of(_ignored),
       );
@@ -485,26 +485,18 @@ enum _Watch {
   final String label;
 }
 
-enum _Channel {
-  discord(
-    'Discord',
-    'Webhook URL',
-    'https://discord.com/api/webhooks/…',
-    'Channel settings → Integrations → Webhooks → Copy Webhook URL.',
-  ),
-  telegram(
-    'Telegram',
-    'Chat ID',
-    'Chat ID',
-    'Add @pubstats_bot to the chat, then paste the chat ID.',
-  );
+extension on AlertConfigType {
+  String get label => titleCase(name);
 
-  const _Channel(this.label, this.inputLabel, this.placeholder, this.hint);
+  String get placeholder => switch (this) {
+    AlertConfigType.discord => 'https://discord.com/api/webhooks/…',
+    AlertConfigType.telegram => 'Chat ID',
+  };
 
-  final String label;
-  final String inputLabel;
-  final String placeholder;
-  final String hint;
+  String get hint => switch (this) {
+    AlertConfigType.discord => 'Channel settings → Integrations → Webhooks → Copy Webhook URL.',
+    AlertConfigType.telegram => 'Add @pubstats_bot to the chat, then paste the chat ID.',
+  };
 }
 
 ({String kind, String name, bool linked}) _targetOf(String slug) {
@@ -518,34 +510,23 @@ enum _Channel {
 }
 
 String _destination(AlertConfig alert) => switch (alert) {
-  DiscordAlert(:final id) => 'Discord webhook · $id',
-  TelegramAlert(:final chatId) => 'Telegram chat · $chatId',
+  DiscordAlertConfig(:final id) => 'Discord webhook · $id',
+  TelegramAlertConfig(:final chatId) => 'Telegram chat · $chatId',
 };
 
-String _fieldLabel(String field) => switch (field) {
-  'likeCount' => 'Likes',
-  'popularityScore' => 'Popularity',
-  'downloadCount' => 'Downloads',
-  'isDiscontinued' => 'Discontinued',
-  'isUnlisted' => 'Unlisted',
-  'isFlutterFavorite' => 'Flutter Favorite',
-  'pubPoints' => 'Pub points',
-  _ => titleCase(field),
-};
-
-String _fieldSummary(Set<String> ignore) {
+String _fieldSummary(Set<PackageDataField> ignore) {
   final skipped = [
-    for (final field in packageFields)
-      if (ignore.contains(field)) _fieldLabel(field),
+    for (final field in PackageDataField.values)
+      if (ignore.contains(field)) field.label,
   ];
-  final watched = packageFields.length - skipped.length;
+  final watched = PackageDataField.values.length - skipped.length;
   if (watched == 0) return 'Nothing selected';
   if (skipped.isEmpty) return 'All changes';
   if (skipped.length <= 2) return 'Skipping ${skipped.join(' and ')}';
   if (watched <= 3) {
     return [
-      for (final field in packageFields)
-        if (!ignore.contains(field)) _fieldLabel(field),
+      for (final field in PackageDataField.values)
+        if (!ignore.contains(field)) field.label,
     ].join(', ');
   }
   return '$watched changes';

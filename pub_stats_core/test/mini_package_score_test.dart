@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 
 void main() {
   group('MiniPackageScore', () {
-    test('encodes absent optionals as -1', () {
+    test('encodes absent optionals as empty CSV fields', () {
       const score = MiniPackageScore(
         likeCount: 10,
         legacyPopularityScore: null,
@@ -11,11 +11,11 @@ void main() {
         downloadCount: null,
       );
 
-      expect(score.toJson(), [10, -1, 50, -1]);
+      expect(score.toJson(), '10,,50');
     });
 
-    test('decodes -1 as null', () {
-      final score = MiniPackageScore.fromJson([10, -1, 50, -1]);
+    test('decodes empty CSV fields as null', () {
+      final score = MiniPackageScore.fromJson('10,,50');
 
       expect(score.likeCount, 10);
       expect(score.legacyPopularityScore, isNull);
@@ -23,7 +23,7 @@ void main() {
       expect(score.downloadCount, isNull);
     });
 
-    test('round-trips all fields', () {
+    test('round-trips all fields in CSV format', () {
       const score = MiniPackageScore(
         likeCount: 100,
         legacyPopularityScore: 80,

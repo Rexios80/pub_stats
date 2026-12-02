@@ -1,3 +1,4 @@
+import 'package:equatable/equatable.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:pub_stats_core/src/model/package_data.dart';
 import 'package:meta/meta.dart';
@@ -5,7 +6,7 @@ import 'package:meta/meta.dart';
 part 'alert_config.g.dart';
 
 @immutable
-sealed class AlertConfig {
+sealed class AlertConfig extends Equatable {
   /// `.system`, `package`, or `publisher:name`
   final String slug;
 
@@ -30,6 +31,9 @@ sealed class AlertConfig {
   Map<String, dynamic> toJson();
 
   String get extra;
+
+  @override
+  List<Object?> get props => [slug, ignore, type];
 }
 
 enum AlertConfigType {
@@ -63,6 +67,9 @@ class DiscordAlertConfig extends AlertConfig {
 
   @override
   String get extra => id;
+
+  @override
+  List<Object?> get props => [...super.props, id, token];
 }
 
 @JsonSerializable()
@@ -84,4 +91,7 @@ class TelegramAlertConfig extends AlertConfig {
 
   @override
   String get extra => chatId;
+
+  @override
+  List<Object?> get props => [...super.props, chatId];
 }

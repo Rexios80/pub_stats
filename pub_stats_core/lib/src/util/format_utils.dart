@@ -1,4 +1,4 @@
-final _trailingZeros = RegExp(r'0*$');
+final _trailingZeros = RegExp(r'\.?0*$');
 
 String formatLargeNum(num? number) {
   if (number == null) return 'null';

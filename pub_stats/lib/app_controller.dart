@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:math';
 
+import 'package:pub_stats_core/pub_stats_core.dart';
 import 'package:web/web.dart' as web;
 
 import 'database.dart';
@@ -523,34 +524,35 @@ class AppController {
 
   Future<bool> addAlert({
     required String slug,
-    required String type,
+    required AlertConfigType type,
     required String extra,
-    required Set<String> ignore,
+    required Set<PackageDataField> ignore,
   }) async {
     final uid = account?.uid;
     if (uid == null || !alertsLoaded || alertsFailed) return false;
     final trimmed = slug.trim().toLowerCase();
-    if (trimmed != '.system' && ignore.length >= packageFields.length) {
+    if (trimmed != '.system' && ignore.length >= PackageDataField.values.length) {
       snack('Choose at least one change');
       return false;
     }
     if (!await _validSlug(trimmed)) return false;
 
     final AlertConfig config;
-    if (type == 'telegram') {
-      final chatId = extra.trim();
-      if (!isTelegramChatId(chatId)) {
-        snack('Enter a numeric Telegram chat ID');
-        return false;
-      }
-      config = TelegramAlert(slug: trimmed, ignore: ignore, chatId: chatId);
-    } else {
-      final match = _discordWebhook.firstMatch(extra.trim());
-      if (match == null) {
-        snack('Paste a discord.com/api/webhooks URL');
-        return false;
-      }
-      config = DiscordAlert(slug: trimmed, ignore: ignore, id: match.group(1)!, token: match.group(2)!);
+    switch (type) {
+      case AlertConfigType.telegram:
+        final chatId = extra.trim();
+        if (!isTelegramChatId(chatId)) {
+          snack('Enter a numeric Telegram chat ID');
+          return false;
+        }
+        config = TelegramAlertConfig(slug: trimmed, ignore: ignore, chatId: chatId);
+      case AlertConfigType.discord:
+        final match = _discordWebhook.firstMatch(extra.trim());
+        if (match == null) {
+          snack('Paste a discord.com/api/webhooks URL');
+          return false;
+        }
+        config = DiscordAlertConfig(slug: trimmed, ignore: ignore, id: match.group(1)!, token: match.group(2)!);
     }
 
     if (alerts.contains(config)) {

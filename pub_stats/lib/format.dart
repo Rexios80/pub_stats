@@ -1,3 +1,18 @@
+import 'package:pub_stats_core/pub_stats_core.dart';
+
+extension PackageDataFieldLabel on PackageDataField {
+  String get label => switch (this) {
+    PackageDataField.likeCount => 'Likes',
+    PackageDataField.popularityScore => 'Popularity',
+    PackageDataField.downloadCount => 'Downloads',
+    PackageDataField.isDiscontinued => 'Discontinued',
+    PackageDataField.isUnlisted => 'Unlisted',
+    PackageDataField.isFlutterFavorite => 'Flutter Favorite',
+    PackageDataField.pubPoints => 'Pub points',
+    _ => titleCase(name),
+  };
+}
+
 String titleCase(String input) {
   final spaced = input.replaceAllMapped(
     RegExp(r'([a-z0-9])([A-Z])'),
@@ -19,35 +34,6 @@ String formatNumber(num value) {
     buffer.write(digits[i]);
   }
   return negative ? '-$buffer' : buffer.toString();
-}
-
-String formatLargeNum(num? number) {
-  if (number == null) return 'null';
-
-  var temp = number.abs().toDouble();
-  if (temp < 1000) return number.toInt().toString();
-
-  const suffixes = ['K', 'M', 'B', 'T'];
-  var suffixIndex = -1;
-  while (temp >= 1000 && suffixIndex < suffixes.length - 1) {
-    temp /= 1000;
-    suffixIndex++;
-  }
-
-  final integerDigits = temp.floor().toString().length;
-  var decimalDigits = 3 - integerDigits;
-  if (decimalDigits < 0) decimalDigits = 0;
-
-  var formatted = temp.toStringAsFixed(decimalDigits);
-  if (formatted.contains('.')) {
-    formatted = formatted.replaceAll(RegExp(r'0*$'), '');
-    if (formatted.endsWith('.')) {
-      formatted = formatted.substring(0, formatted.length - 1);
-    }
-  }
-
-  final sign = number < 0 ? '-' : '';
-  return '$sign$formatted${suffixes[suffixIndex]}';
 }
 
 String shortDate(DateTime date) {

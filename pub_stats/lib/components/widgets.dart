@@ -6,10 +6,10 @@ import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_lucide/generated_icons/git_fork.dart';
 import 'package:jaspr_lucide/generated_icons/star.dart';
+import 'package:pub_stats_core/pub_stats_core.dart';
 
 import '../app_scope.dart';
 import '../format.dart';
-import '../models.dart';
 
 class Icon extends StatelessComponent {
   const Icon(this.name, {super.key});
@@ -60,7 +60,7 @@ class ShieldsBadge extends StatelessComponent {
   const ShieldsBadge({required this.package, required this.kind, required this.value, super.key});
 
   final String package;
-  final BadgeKind kind;
+  final BadgeType kind;
   final Object? value;
 
   @override

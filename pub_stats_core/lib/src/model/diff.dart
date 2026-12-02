@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:pub_stats_core/pub_stats_core.dart';
 
@@ -64,14 +66,21 @@ class SetDiff extends Diff {
 
 @JsonSerializable()
 class LargeNumDiff extends Diff {
+  static const _minDelta = 100;
+  static const _minPercent = 0.01;
+
   final num? before;
   final num? after;
 
   const LargeNumDiff(this.before, this.after);
 
   @override
-  bool get different =>
-      before != after && formatLargeNum(before) != formatLargeNum(after);
+  bool get different => switch ((before, after)) {
+    (final a?, final b?) =>
+      (b - a).abs() >= math.max(_minDelta, (a.abs() * _minPercent).ceil()),
+    (null, null) => false,
+    _ => true,
+  };
 
   @override
   String get text => '${formatLargeNum(before)} -> ${formatLargeNum(after)}';

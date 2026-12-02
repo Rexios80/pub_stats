@@ -56,11 +56,11 @@ class DatabaseBatcher {
     required int hourKey,
     required int secondKey,
   }) {
-    _addDataUpdates(package, data, previousData);
+    _addDataUpdates(package, data, previousData, writeDownloads: score != null);
 
     // Store as hours since epoch to save space
     if (score != null) {
-      _set('stats/$package/$hourKey', score.toJson().jsify());
+      _set('stats/$package/$hourKey', score.toJson().toJS);
     }
     if (diff != null) {
       final dependentsDiff = diff[PackageDataField.dependents];
@@ -74,8 +74,9 @@ class DatabaseBatcher {
   void _addDataUpdates(
     String package,
     PackageData data,
-    PackageData? previousData,
-  ) {
+    PackageData? previousData, {
+    required bool writeDownloads,
+  }) {
     if (previousData == null) {
       _set(
         'data/$package',
@@ -100,7 +101,7 @@ class DatabaseBatcher {
     if (data.popularityScore != previousData.popularityScore) {
       _set('data/$package/ps2', data.popularityScore?.toJS);
     }
-    if (data.downloadCount != previousData.downloadCount) {
+    if (writeDownloads && data.downloadCount != previousData.downloadCount) {
       _set('data/$package/dc', data.downloadCount?.toJS);
     }
     if (data.isDiscontinued != previousData.isDiscontinued) {

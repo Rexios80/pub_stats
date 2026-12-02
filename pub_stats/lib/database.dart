@@ -1,5 +1,7 @@
 import 'dart:js_interop';
 
+import 'package:pub_stats_core/pub_stats_core.dart';
+
 import 'firebase.dart';
 import 'models.dart';
 
@@ -21,7 +23,7 @@ class StatsDatabase {
     if (value is! Map) return [];
     final counts = value.entries.map((entry) {
       return PackageCount(
-        timestamp: DateTime.fromMillisecondsSinceEpoch(int.parse(entry.key.toString()) * 1000),
+        timestamp: DateTimeExtension.fromSecondsSinceEpoch(int.parse(entry.key.toString())),
         count: (entry.value as num).toInt(),
       );
     }).toList()..sort((a, b) => a.timestamp.compareTo(b.timestamp));
@@ -67,12 +69,10 @@ class StatsDatabase {
     final value = await readValue(query.limitToLast(limit).once('value'));
     if (value is! Map) return [];
     final entries = value.entries.map((entry) {
-      final changes = asStringMap(entry.value).entries
-          .map((change) => FieldChange.fromJson(change.key, asStringMap(change.value)))
-          .where((change) => change.text.isNotEmpty || change.added.isNotEmpty || change.removed.isNotEmpty)
-          .toList();
+      final changes = PackageDataDiffExtension.fromJson(asStringMap(entry.value))
+        ..removeWhere((_, diff) => diff is SetDiff && !diff.different);
       return HistoryEntry(
-        timestamp: DateTime.fromMillisecondsSinceEpoch(int.parse(entry.key.toString()) * 1000),
+        timestamp: DateTimeExtension.fromSecondsSinceEpoch(int.parse(entry.key.toString())),
         changes: changes,
       );
     }).toList()..sort((a, b) => b.timestamp.compareTo(a.timestamp));

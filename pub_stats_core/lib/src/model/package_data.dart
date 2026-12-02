@@ -141,14 +141,18 @@ enum PackageDataField {
 typedef PackageDataDiff = Map<PackageDataField, Diff>;
 
 extension PackageDataDiffExtension on PackageDataDiff {
-  static Map<PackageDataField, Diff> fromJson(Map<String, dynamic> json) =>
-      json.map((k, v) {
-        final field = PackageDataField.values.byName(k);
-        return MapEntry(
-          field,
-          field.diffFromJson((v as Map).cast<String, dynamic>()),
-        );
-      });
+  static Map<PackageDataField, Diff> fromJson(Map<String, dynamic> json) {
+    final fields = PackageDataField.values.asNameMap();
+    final result = <PackageDataField, Diff>{};
+    for (final MapEntry(:key, :value) in json.entries) {
+      final field = fields[key];
+      if (field == null) continue;
+      result[field] = field.diffFromJson(
+        (value as Map).cast<String, dynamic>(),
+      );
+    }
+    return result;
+  }
 
   Map<String, dynamic> toJson() => map((k, v) => MapEntry(k.name, v.toJson()));
 }

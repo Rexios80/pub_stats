@@ -2,12 +2,10 @@ import 'package:equatable/equatable.dart';
 
 /// Optimize the storage used by package scores.
 ///
-/// Wire format is a positional array:
-/// `[likeCount, legacyPopularity, popularity, downloads]`.
-/// Absent optionals use sentinel [-1] so Firebase RTDB keeps dense list slots.
+/// Wire format is a compact CSV string:
+/// `"likeCount,legacyPopularity,popularity,downloads"`.
+/// Absent optionals are empty strings and trailing empty fields are omitted.
 class MiniPackageScore extends Equatable {
-  static const _absent = -1;
-
   /// Like count
   final int likeCount;
 
@@ -27,27 +25,32 @@ class MiniPackageScore extends Equatable {
     required this.downloadCount,
   });
 
-  factory MiniPackageScore.fromJson(List<dynamic> json) {
-    int? decode(Object? value) {
-      final decoded = (value as num).toInt();
-      if (decoded == _absent) return null;
-      return decoded;
-    }
+  factory MiniPackageScore.fromJson(String json) {
+    final parts = json.split(',');
+    int? decode(int index) => index < parts.length && parts[index].isNotEmpty
+        ? int.parse(parts[index])
+        : null;
 
     return MiniPackageScore(
-      likeCount: (json[0] as num).toInt(),
-      legacyPopularityScore: decode(json[1]),
-      popularityScore: decode(json[2]),
-      downloadCount: decode(json[3]),
+      likeCount: int.parse(parts[0]),
+      legacyPopularityScore: decode(1),
+      popularityScore: decode(2),
+      downloadCount: decode(3),
     );
   }
 
-  List<Object> toJson() => [
-    likeCount,
-    legacyPopularityScore ?? _absent,
-    popularityScore ?? _absent,
-    downloadCount ?? _absent,
-  ];
+  String toJson() {
+    if (downloadCount != null) {
+      return '$likeCount,${legacyPopularityScore ?? ''},${popularityScore ?? ''},$downloadCount';
+    }
+    if (popularityScore != null) {
+      return '$likeCount,${legacyPopularityScore ?? ''},$popularityScore';
+    }
+    if (legacyPopularityScore != null) {
+      return '$likeCount,$legacyPopularityScore';
+    }
+    return '$likeCount';
+  }
 
   @override
   List<Object?> get props => [

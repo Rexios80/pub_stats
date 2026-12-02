@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_router/jaspr_router.dart';
+import 'package:pub_stats_core/pub_stats_core.dart';
 import 'package:web/web.dart' as web;
 
 import '../app_controller.dart';
@@ -242,20 +243,20 @@ class PackageStatsView extends StatelessComponent {
                   ChartSeries(
                     label: stats[i].package,
                     color: chartColors[i],
-                    points: _points(stats[i], controller, (item) => item.likeCount),
+                    points: _points(stats[i], controller, (item) => item.score.likeCount),
                   ),
               ],
             ),
             PopularityChart(stats: stats),
             StatChart(
               label: 'Download Count',
-              formatValue: (value) => formatLargeNum(value),
+              formatValue: formatLargeNum,
               series: [
                 for (var i = 0; i < stats.length; i++)
                   ChartSeries(
                     label: stats[i].package,
                     color: chartColors[i],
-                    points: _points(stats[i], controller, (item) => item.downloadCount),
+                    points: _points(stats[i], controller, (item) => item.score.downloadCount),
                   ),
               ],
             ),
@@ -298,13 +299,13 @@ class _PackageHeading extends StatelessComponent {
         div(
           classes: 'badge-row',
           [
-            ShieldsBadge(package: stats.package, kind: BadgeKind.popularity, value: data.popularityScore),
+            ShieldsBadge(package: stats.package, kind: BadgeType.popularity, value: data.popularityScore),
             ShieldsBadge(
               package: stats.package,
-              kind: BadgeKind.rank,
+              kind: BadgeType.rank,
               value: data.overallRank == null ? null : data.overallRank! + 1,
             ),
-            ShieldsBadge(package: stats.package, kind: BadgeKind.dependents, value: data.numDependents),
+            ShieldsBadge(package: stats.package, kind: BadgeType.dependents, value: data.numDependents),
           ],
         ),
         p(
@@ -344,7 +345,7 @@ class _PopularityChartState extends State<PopularityChart> {
             points: _points(
               component.stats[i],
               controller,
-              (item) => _legacy ? item.legacyPopularityScore : item.popularityScore,
+              (item) => _legacy ? item.score.legacyPopularityScore : item.score.popularityScore,
             ),
           ),
       ],
@@ -424,9 +425,7 @@ class _HistoryListState extends State<HistoryList> {
     _busy = true;
     if (more && mounted) setState(() {});
     final controller = AppScope.of(context);
-    final endBefore = more && _entries.isNotEmpty
-        ? (_entries.last.timestamp.millisecondsSinceEpoch / 1000).round().toString()
-        : null;
+    final endBefore = more && _entries.isNotEmpty ? _entries.last.timestamp.secondsSinceEpoch.toString() : null;
     final pageFuture = controller.history(component.package, endBefore: endBefore);
     final scanFuture = endBefore == null ? _firstScanOf(component.package) : null;
     try {
@@ -485,7 +484,7 @@ class _HistoryListState extends State<HistoryList> {
                   classes: 'history-card',
                   [
                     span(classes: 'when', [.text(shortDate(entry.timestamp))]),
-                    for (final change in entry.changes) _changeBlock(context, change),
+                    for (final MapEntry(:key, :value) in entry.changes.entries) _changeBlock(context, key, value),
                   ],
                 ),
               if (_hasMore) div(id: 'history-more', classes: 'history-more', []),
@@ -510,39 +509,43 @@ class _HistoryListState extends State<HistoryList> {
   }
 }
 
-Component _changeBlock(BuildContext context, FieldChange change) {
-  if (change.isSet) {
-    return div(
-      classes: 'history-body',
-      [
-        if (change.added.isNotEmpty) _packageLine(context, 'Dependents added', change.added),
-        if (change.removed.isNotEmpty) _packageLine(context, 'Dependents removed', change.removed),
-      ],
-    );
+Component _changeBlock(BuildContext context, PackageDataField field, Diff diff) {
+  final String before;
+  final String after;
+  switch (diff) {
+    case SetDiff(:final added, :final removed):
+      return div(
+        classes: 'history-body',
+        [
+          if (added.isNotEmpty) _packageLine(context, 'Dependents added', added),
+          if (removed.isNotEmpty) _packageLine(context, 'Dependents removed', removed),
+        ],
+      );
+    case StringDiff(before: final oldVal, after: final newVal):
+      final phrase = _statusPhrase(field, newVal);
+      if (phrase != null) return span([.text(phrase)]);
+      before = '$oldVal';
+      after = '$newVal';
+    case LargeNumDiff(before: final oldVal, after: final newVal):
+      before = formatLargeNum(oldVal);
+      after = formatLargeNum(newVal);
   }
 
-  final phrase = _statusPhrase(change);
-  if (phrase != null) return span([.text(phrase)]);
-
-  final pair = _pair(change.text);
   return div(
     classes: 'history-body',
     [
-      span(classes: 'history-field', [.text(_fieldLabel(change.field))]),
-      if (pair == null)
-        span([.text(change.text)])
-      else
-        span([
-          span(classes: 'history-old', [.text(_shown(pair.$1))]),
-          .text(' → '),
-          .text(_shown(pair.$2)),
-        ]),
+      span(classes: 'history-field', [.text(field.label)]),
+      span([
+        span(classes: 'history-old', [.text(_shown(before))]),
+        .text(' → '),
+        .text(_shown(after)),
+      ]),
     ],
   );
 }
 
-Component _packageLine(BuildContext context, String label, Set<String> packages) {
-  final names = packages.toList()..sort();
+Component _packageLine(BuildContext context, String label, Set<Object> packages) {
+  final names = packages.map((item) => item.toString()).toList()..sort();
   return div(
     classes: 'history-body',
     [
@@ -563,36 +566,14 @@ Component _packageLine(BuildContext context, String label, Set<String> packages)
   );
 }
 
-String? _statusPhrase(FieldChange change) {
-  final pair = _pair(change.text);
-  if (pair == null) return null;
-  final after = switch (pair.$2) {
-    'true' => true,
-    'false' => false,
+String? _statusPhrase(PackageDataField field, Object? after) {
+  if (after is! bool) return null;
+  return switch (field) {
+    PackageDataField.isDiscontinued => after ? 'Discontinued' : 'No longer discontinued',
+    PackageDataField.isUnlisted => after ? 'Unlisted' : 'No longer unlisted',
+    PackageDataField.isFlutterFavorite => after ? 'Flutter Favorite' : 'No longer a Flutter Favorite',
     _ => null,
   };
-  if (after == null) return null;
-  return switch (change.field) {
-    'isDiscontinued' => after ? 'Discontinued' : 'No longer discontinued',
-    'isUnlisted' => after ? 'Unlisted' : 'No longer unlisted',
-    'isFlutterFavorite' => after ? 'Flutter Favorite' : 'No longer a Flutter Favorite',
-    _ => null,
-  };
-}
-
-String _fieldLabel(String field) => switch (field) {
-  'likeCount' => 'Likes',
-  'popularityScore' => 'Popularity',
-  'downloadCount' => 'Downloads',
-  'pubPoints' => 'Pub points',
-  _ => titleCase(field),
-};
-
-(String, String)? _pair(String text) {
-  const separator = ' -> ';
-  final index = text.indexOf(separator);
-  if (index == -1) return null;
-  return (text.substring(0, index), text.substring(index + separator.length));
 }
 
 String _shown(String value) => value == 'null' || value.isEmpty ? 'none' : value;

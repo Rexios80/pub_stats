@@ -24,7 +24,7 @@
                     map[u] = p;
                 }
                 var path = location.pathname;
-                if (path === '/' || path === '') {
+                if (path === '/') {
                     pre(base + '/home/month');
                 } else if (path.indexOf('/packages/') === 0) {
                     var raw = path.slice(10).replace(/\/+$/, '');

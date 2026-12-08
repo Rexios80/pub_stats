@@ -7,6 +7,50 @@
         <meta name="description" content="Pub.dev stats tracked over time">
         <title>pubstats</title>
         <link rel="icon" href="images/logo.svg" type="image/svg+xml">
+        <script>
+            (function() {
+                var map = (window.__psPre = {});
+                var host = location.hostname;
+                var base = (host === 'localhost' || host === '127.0.0.1')
+                    ? 'http://127.0.0.1:5001/pub-stats-collector/us-central1/api'
+                    : '/api';
+                function pre(u) {
+                    var p = fetch(u).then(function(r) {
+                        return r.text().then(function(t) {
+                            return {ok: r.ok, status: r.status, text: t};
+                        });
+                    });
+                    p.catch(function() {});
+                    map[u] = p;
+                }
+                var path = location.pathname;
+                if (path === '/') {
+                    pre(base + '/home/month');
+                } else if (path.indexOf('/packages/') === 0) {
+                    var raw = path.slice(10).replace(/\/+$/, '');
+                    if (raw && raw.indexOf('/') === -1) {
+                        var parts = raw.split(',');
+                        var pkgs = [];
+                        for (var i = 0; i < parts.length; i++) {
+                            if (!parts[i]) continue;
+                            try {
+                                pkgs.push(decodeURIComponent(parts[i]));
+                            } catch (e) {
+                                pkgs.push(parts[i]);
+                            }
+                        }
+                        if (pkgs.length > 0 && pkgs.length <= 11) {
+                            for (var j = 0; j < pkgs.length; j++) {
+                                pre(base + '/package/' + encodeURIComponent(pkgs[j]) + '/month');
+                            }
+                            if (pkgs.length === 1) {
+                                pre(base + '/history/' + encodeURIComponent(pkgs[0]));
+                            }
+                        }
+                    }
+                }
+            })();
+        </script>
         <link rel="stylesheet" href="main.css">
         <script defer src="main.client.dart.js"></script>
     </head>

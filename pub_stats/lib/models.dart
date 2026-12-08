@@ -31,17 +31,6 @@ enum TimeSpan {
     if (days == null) return true;
     return DateTime.timestamp().difference(date).inDays <= days;
   }
-
-  DateTime get start {
-    final days = this.days;
-    if (days == null) return DateTime.fromMillisecondsSinceEpoch(0);
-    final now = DateTime.timestamp();
-    return DateTime(now.year, now.month, now.day).subtract(Duration(days: days));
-  }
-
-  String get hoursStart => start.hoursSinceEpoch.toString();
-
-  String get secondsStart => start.secondsSinceEpoch.toString();
 }
 
 enum ThemePreference { system, dark, light }
@@ -76,8 +65,6 @@ DateTime timeFromStatKey(String key) {
       ? DateTimeExtension.fromSecondsSinceEpoch(value)
       : DateTimeExtension.fromHoursSinceEpoch(value);
 }
-
-bool statKeyIsSeconds(String key) => int.parse(key) >= 1000000000;
 
 class PackageCount {
   const PackageCount({required this.timestamp, required this.count});

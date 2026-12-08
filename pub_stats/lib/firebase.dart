@@ -56,17 +56,8 @@ extension type FirebaseDatabase._(JSObject _) implements JSObject {
 }
 
 extension type DatabaseReference._(JSObject _) implements JSObject {
-  external DatabaseQuery orderByKey();
   external JSPromise once(String eventType);
   external JSPromise set(JSAny? value);
-}
-
-extension type DatabaseQuery._(JSObject _) implements JSObject {
-  external DatabaseQuery startAt(String value);
-  external DatabaseQuery endAt(String value);
-  external DatabaseQuery limitToFirst(int limit);
-  external DatabaseQuery limitToLast(int limit);
-  external JSPromise once(String eventType);
 }
 
 extension type DataSnapshot._(JSObject _) implements JSObject {
@@ -147,46 +138,43 @@ Future<void> _ensureApp() {
       });
 }
 
-Future<FirebaseUser?> ensureFirebaseAuth() {
-  if (_authTask case final task?) {
-    return task.then((_) => firebase.auth().currentUser);
-  }
-  final task = () async {
-    await _ensureApp();
-    await Future.wait([
-      _loadScript('$_firebaseCdn/firebase-auth-compat.js'),
-      _loadScript('$_firebaseCdn/firebase-database-compat.js'),
-      if (!isLocalhost) _loadScript('$_firebaseCdn/firebase-app-check-compat.js'),
-    ]);
+Future<FirebaseUser?> ensureFirebaseAuth() async {
+  await (_authTask ??=
+      () async {
+        await _ensureApp();
+        await Future.wait([
+          _loadScript('$_firebaseCdn/firebase-auth-compat.js'),
+          _loadScript('$_firebaseCdn/firebase-database-compat.js'),
+          if (!isLocalhost) _loadScript('$_firebaseCdn/firebase-app-check-compat.js'),
+        ]);
 
-    final auth = firebase.auth();
-    if (isLocalhost) {
-      try {
-        auth.useEmulator('http://127.0.0.1:9099');
-        firebase.database().useEmulator('127.0.0.1', 9000);
-      } catch (_) {}
-    } else {
-      try {
-        firebase.appCheck().activate(ReCaptchaV3Provider(recaptchaSiteKey), true);
-      } catch (_) {}
-    }
+        final auth = firebase.auth();
+        if (isLocalhost) {
+          try {
+            auth.useEmulator('http://127.0.0.1:9099');
+            firebase.database().useEmulator('127.0.0.1', 9000);
+          } catch (_) {}
+        } else {
+          try {
+            firebase.appCheck().activate(ReCaptchaV3Provider(recaptchaSiteKey), true);
+          } catch (_) {}
+        }
 
-    if (auth.currentUser == null) {
-      final firstUser = Completer<JSAny?>();
-      auth.onAuthStateChanged(
-        (JSAny? user) {
-          if (!firstUser.isCompleted) firstUser.complete(user);
-        }.toJS,
-      );
-      await firstUser.future.timeout(const Duration(seconds: 10), onTimeout: () => null);
-    }
-    _authLoaded = true;
-  }();
-  _authTask = task.catchError((Object error, StackTrace stackTrace) {
-    _authTask = null;
-    Error.throwWithStackTrace(error, stackTrace);
-  });
-  return _authTask!.then((_) => firebase.auth().currentUser);
+        if (auth.currentUser == null) {
+          final firstUser = Completer<JSAny?>();
+          auth.onAuthStateChanged(
+            (JSAny? user) {
+              if (!firstUser.isCompleted) firstUser.complete(user);
+            }.toJS,
+          );
+          await firstUser.future.timeout(const Duration(seconds: 10), onTimeout: () => null);
+        }
+        _authLoaded = true;
+      }().catchError((Object error, StackTrace stackTrace) {
+        _authTask = null;
+        Error.throwWithStackTrace(error, stackTrace);
+      }));
+  return firebase.auth().currentUser;
 }
 
 void scheduleAnalytics() {

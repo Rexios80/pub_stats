@@ -325,20 +325,11 @@ class AppController {
         return null;
       }
       return stats;
-    } on HttpStatusException catch (error) {
-      if (error.status == 404) {
+    } catch (error, stackTrace) {
+      if (error is HttpStatusException && error.status == 404) {
         if (!allowEmpty) snack('No stats for $package');
         return null;
       }
-      snack(
-        'Unable to get stats for $package',
-        actionLabel: 'COPY ERROR',
-        action: () {
-          unawaited(copy('Unable to get stats for $package\n$error'));
-        },
-      );
-      return null;
-    } catch (error, stackTrace) {
       snack(
         'Unable to get stats for $package',
         actionLabel: 'COPY ERROR',
@@ -479,21 +470,19 @@ class AppController {
 
   Future<void> _onAuth(JSAny? user) async {
     if (user == null) {
-      _setSignedInFlag(false);
       _resetAccount();
       return;
     }
     final current = FirebaseUser(user as JSObject);
     if (current.isAnonymous) {
-      _setSignedInFlag(false);
       _resetAccount();
       return;
     }
-    _setSignedInFlag(true);
     await _adopt(Account(uid: current.uid, name: current.displayName, photoUrl: current.photoURL));
   }
 
   void _resetAccount() {
+    _setSignedInFlag(false);
     _alertsRequest++;
     _loadingAlerts = false;
     account = null;
@@ -562,10 +551,6 @@ class AppController {
 
   Future<void> signOut() async {
     _setSignedInFlag(false);
-    if (!authLoaded) {
-      _resetAccount();
-      return;
-    }
     await firebase.auth().signOut().toDart;
   }
 

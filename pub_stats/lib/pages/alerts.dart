@@ -471,15 +471,14 @@ class _AlertsPageState extends State<AlertsPage> {
         ignore: _watch == _Watch.system ? const {} : Set.of(_ignored),
       );
     } finally {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          if (!added) return;
-          _name = '';
-          _suggestOpen = false;
-          _active = 0;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        if (!added) return;
+        _name = '';
+        _suggestOpen = false;
+        _active = 0;
+      });
     }
   }
 }

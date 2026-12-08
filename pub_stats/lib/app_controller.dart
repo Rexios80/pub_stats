@@ -19,12 +19,22 @@ bool isDiscordWebhook(String value) => _discordWebhook.hasMatch(value.trim());
 bool isTelegramChatId(String value) => int.tryParse(value.trim()) != null;
 
 final _publisherId = RegExp(r'^([a-z0-9-]{1,63}\.)+[a-z0-9-]{1,63}$');
-const _sessionKey = 'pubstats.cache';
+const _cacheKey = 'pubstats.cache.v2';
 const _signedInKey = 'pubstats.signedIn';
+const _cacheFresh = Duration(minutes: 5);
+const _maxCachedPackages = 10;
 
 bool isPublisherId(String value) {
   final name = value.trim().toLowerCase();
   return name.length <= 64 && _publisherId.hasMatch(name);
+}
+
+class _CachedPackage {
+  const _CachedPackage({required this.stats, required this.coverage, required this.fetchedAt});
+
+  final PackageStats stats;
+  final TimeSpan coverage;
+  final DateTime fetchedAt;
 }
 
 class AppController {
@@ -37,6 +47,7 @@ class AppController {
   final _listeners = <void Function()>[];
   final _random = Random();
   final _namesByPrefix = <String, List<String>>{};
+  final _cachedPackages = <String, _CachedPackage>{};
 
   var revision = 0;
   var loading = false;
@@ -68,12 +79,11 @@ class AppController {
   Timer? _snackTimer;
   StreamSubscription<web.Event>? _themeMedia;
   Future<void>? _namesTask;
+  DateTime? _homeFetchedAt;
   TimeSpan? _countsCoverage;
-  TimeSpan? _statsCoverage;
   TimeSpan? _inflightHomeSpan;
   List<String> _inflightPackages = [];
   TimeSpan? _inflightPackagesSpan;
-  final _cachedPackages = <String, PackageStats>{};
 
   bool get authLoaded => isFirebaseAuthLoaded;
 
@@ -90,7 +100,7 @@ class AppController {
 
   void start() {
     _restoreTheme();
-    _restoreSession();
+    _restoreCache();
     scheduleAnalytics();
     try {
       if (web.window.localStorage.getItem(_signedInKey) == '1') {
@@ -114,6 +124,8 @@ class AppController {
     return true;
   }
 
+  bool _isFresh(DateTime? fetchedAt) => fetchedAt != null && DateTime.now().difference(fetchedAt) < _cacheFresh;
+
   Iterable<String> complete(String pattern) {
     final query = pattern.trim();
     if (query.isEmpty) return const [];
@@ -133,12 +145,12 @@ class AppController {
   }
 
   List<PackageStats>? _cachedStats(List<String> packages) {
-    if (packages.isEmpty || !_covers(_statsCoverage, timeSpan)) return null;
+    if (packages.isEmpty) return null;
     final stats = <PackageStats>[];
     for (final package in packages) {
       final cached = _cachedPackages[package];
-      if (cached == null) return null;
-      stats.add(cached);
+      if (cached == null || !_covers(cached.coverage, timeSpan)) return null;
+      stats.add(cached.stats);
     }
     return stats;
   }
@@ -146,7 +158,7 @@ class AppController {
   Future<void> ensureHome({bool force = false}) async {
     final span = timeSpan;
     final hasValidCache = globalStats != null && _covers(_countsCoverage, span) && countsLoaded;
-    if (!force && hasValidCache) return;
+    if (!force && hasValidCache && _isFresh(_homeFetchedAt)) return;
     if (_inflightHomeSpan == span) return;
 
     final request = ++_homeRequest;
@@ -162,9 +174,10 @@ class AppController {
       globalStats = data.global;
       packageCounts = data.counts;
       _countsCoverage = span;
+      _homeFetchedAt = DateTime.now();
       countsLoaded = true;
       homeFailed = false;
-      _persistSession();
+      _persistCache();
       notify();
     } catch (_) {
       if (request != _homeRequest) return;
@@ -198,6 +211,10 @@ class AppController {
     final cached = !refresh ? _cachedStats(packages) : null;
     if (cached != null) {
       _finishEarly();
+      for (final package in packages) {
+        final entry = _cachedPackages.remove(package);
+        if (entry != null) _cachedPackages[package] = entry;
+      }
       loadedStats = cached;
       settledPackages = List.of(packages);
       for (final stats in cached) {
@@ -207,8 +224,14 @@ class AppController {
         _database.prefetchHistory(packages.single);
       }
       notify();
+
+      final anyStale = packages.any((package) => !_isFresh(_cachedPackages[package]?.fetchedAt));
+      if (anyStale) {
+        unawaited(_refreshPackagesInBackground(packages, timeSpan));
+      }
       return;
     }
+
     final span = timeSpan;
     if (!refresh && _inflightPackagesSpan == span && _samePackages(_inflightPackages, packages)) return;
 
@@ -232,11 +255,8 @@ class AppController {
         if (!refresh) logSearch(stats.package);
       }
       if (results.isNotEmpty) {
-        _statsCoverage = span;
-        _cachedPackages
-          ..clear()
-          ..addEntries([for (final stats in results) MapEntry(stats.package, stats)]);
-        _persistSession();
+        _upsertCachedPackages(results, span);
+        _persistCache();
         loadedStats = results;
         settledPackages = List.of(packages);
       } else if (!refresh) {
@@ -250,6 +270,33 @@ class AppController {
         loading = false;
         notify();
       }
+    }
+  }
+
+  Future<void> _refreshPackagesInBackground(List<String> packages, TimeSpan span) async {
+    final request = _request;
+    try {
+      final results = await Future.wait([
+        for (final package in packages) _database.package(package, span),
+      ]);
+      if (request != _request || span != timeSpan) return;
+      _upsertCachedPackages(results, span);
+      _persistCache();
+      if (_samePackages(settledPackages, packages)) {
+        loadedStats = results;
+        notify();
+      }
+    } catch (_) {}
+  }
+
+  void _upsertCachedPackages(List<PackageStats> results, TimeSpan span) {
+    final now = DateTime.now();
+    for (final stats in results) {
+      _cachedPackages.remove(stats.package);
+      _cachedPackages[stats.package] = _CachedPackage(stats: stats, coverage: span, fetchedAt: now);
+    }
+    while (_cachedPackages.length > _maxCachedPackages) {
+      _cachedPackages.remove(_cachedPackages.keys.first);
     }
   }
 
@@ -356,13 +403,17 @@ class AppController {
     notify();
   }
 
-  void _restoreSession() {
+  void _restoreCache() {
     try {
-      final raw = web.window.sessionStorage.getItem(_sessionKey);
+      final raw = web.window.localStorage.getItem(_cacheKey);
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
       final json = asStringMap(decoded);
+
+      final homeAtRaw = json['homeAt'];
+      if (homeAtRaw is String) _homeFetchedAt = DateTime.tryParse(homeAtRaw);
+
       final global = json['global'];
       if (global is Map) globalStats = GlobalStats.fromJson(asStringMap(global));
 
@@ -385,36 +436,42 @@ class AppController {
         }
       }
 
-      final stats = json['stats'];
-      if (stats is Map) {
-        final body = asStringMap(stats);
-        final span = TimeSpan.values.asNameMap()[body['span']];
-        final packages = body['packages'];
-        if (span != null && packages is Map) {
-          for (final entry in packages.entries) {
-            if (entry.value is! Map) continue;
-            final item = asStringMap(entry.value);
-            final data = item['data'];
-            final points = item['points'];
-            if (data is! Map || points is! List) continue;
-            _cachedPackages[entry.key.toString()] = PackageStats(
-              package: entry.key.toString(),
+      final packages = json['packages'];
+      if (packages is Map) {
+        for (final entry in packages.entries) {
+          if (entry.value is! Map) continue;
+          final item = asStringMap(entry.value);
+          final span = TimeSpan.values.asNameMap()[item['span']];
+          final fetchedAtRaw = item['fetchedAt'];
+          final fetchedAt = fetchedAtRaw is String ? DateTime.tryParse(fetchedAtRaw) : null;
+          final data = item['data'];
+          final points = item['points'];
+          if (span == null || fetchedAt == null || data is! Map || points is! List) continue;
+          final name = entry.key.toString();
+          _cachedPackages[name] = _CachedPackage(
+            coverage: span,
+            fetchedAt: fetchedAt,
+            stats: PackageStats(
+              package: name,
               data: PackageBadgeData.fromJson(asStringMap(data)),
               stats: [
                 for (final point in points)
                   if (point is Map) ScoreSnapshot.fromJson(asStringMap(point)),
               ]..sort((a, b) => a.timestamp.compareTo(b.timestamp)),
-            );
-          }
-          if (_cachedPackages.isNotEmpty) _statsCoverage = span;
+            ),
+          );
+        }
+        while (_cachedPackages.length > _maxCachedPackages) {
+          _cachedPackages.remove(_cachedPackages.keys.first);
         }
       }
     } catch (_) {}
   }
 
-  void _persistSession() {
+  void _persistCache() {
     try {
       final payload = <String, Object?>{
+        if (_homeFetchedAt case final homeAt?) 'homeAt': homeAt.toIso8601String(),
         if (globalStats case final stats?) 'global': stats.toJson(),
         if (_countsCoverage case final span?)
           'counts': {
@@ -423,19 +480,18 @@ class AppController {
               for (final count in packageCounts) {'t': count.timestamp.millisecondsSinceEpoch, 'c': count.count},
             ],
           },
-        if (_statsCoverage != null && _cachedPackages.isNotEmpty)
-          'stats': {
-            'span': _statsCoverage!.name,
-            'packages': {
-              for (final entry in _cachedPackages.entries)
-                entry.key: {
-                  'data': entry.value.data.toJson(),
-                  'points': [for (final point in entry.value.stats) point.toJson()],
-                },
-            },
+        if (_cachedPackages.isNotEmpty)
+          'packages': {
+            for (final entry in _cachedPackages.entries)
+              entry.key: {
+                'span': entry.value.coverage.name,
+                'fetchedAt': entry.value.fetchedAt.toIso8601String(),
+                'data': entry.value.stats.data.toJson(),
+                'points': [for (final point in entry.value.stats.stats) point.toJson()],
+              },
           },
       };
-      web.window.sessionStorage.setItem(_sessionKey, jsonEncode(payload));
+      web.window.localStorage.setItem(_cacheKey, jsonEncode(payload));
     } catch (_) {}
   }
 

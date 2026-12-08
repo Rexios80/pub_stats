@@ -4,8 +4,23 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
+import 'package:jaspr_lucide/generated_icons/arrow_left_right.dart';
+import 'package:jaspr_lucide/generated_icons/bell.dart';
+import 'package:jaspr_lucide/generated_icons/chevron_down.dart';
+import 'package:jaspr_lucide/generated_icons/chevron_up.dart';
+import 'package:jaspr_lucide/generated_icons/dices.dart';
+import 'package:jaspr_lucide/generated_icons/ellipsis_vertical.dart';
 import 'package:jaspr_lucide/generated_icons/git_fork.dart';
+import 'package:jaspr_lucide/generated_icons/info.dart';
+import 'package:jaspr_lucide/generated_icons/moon.dart';
+import 'package:jaspr_lucide/generated_icons/scale.dart';
+import 'package:jaspr_lucide/generated_icons/search.dart';
 import 'package:jaspr_lucide/generated_icons/star.dart';
+import 'package:jaspr_lucide/generated_icons/sun.dart';
+import 'package:jaspr_lucide/generated_icons/sun_moon.dart';
+import 'package:jaspr_lucide/generated_icons/trash2.dart';
+import 'package:jaspr_lucide/generated_icons/user.dart';
+import 'package:jaspr_lucide/generated_icons/x.dart';
 import 'package:pub_stats_core/pub_stats_core.dart';
 
 import '../app_scope.dart';
@@ -18,11 +33,25 @@ class Icon extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    return span(
-      classes: 'icon',
-      attributes: {'aria-hidden': 'true'},
-      [.text(name)],
-    );
+    const attrs = {'aria-hidden': 'true'};
+    return switch (name) {
+      'balance' => Scale(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_auto' => SunMoon(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_4' => Moon(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_7' => Sun(width: null, height: null, classes: 'icon', attributes: attrs),
+      'casino' => Dices(width: null, height: null, classes: 'icon', attributes: attrs),
+      'close' => X(width: null, height: null, classes: 'icon', attributes: attrs),
+      'delete' => Trash2(width: null, height: null, classes: 'icon', attributes: attrs),
+      'expand_less' => ChevronUp(width: null, height: null, classes: 'icon', attributes: attrs),
+      'expand_more' => ChevronDown(width: null, height: null, classes: 'icon', attributes: attrs),
+      'info' => Info(width: null, height: null, classes: 'icon', attributes: attrs),
+      'more_vert' => EllipsisVertical(width: null, height: null, classes: 'icon', attributes: attrs),
+      'notifications' => Bell(width: null, height: null, classes: 'icon', attributes: attrs),
+      'person' => User(width: null, height: null, classes: 'icon', attributes: attrs),
+      'search' => Search(width: null, height: null, classes: 'icon', attributes: attrs),
+      'swap_horiz' => ArrowLeftRight(width: null, height: null, classes: 'icon', attributes: attrs),
+      _ => throw ArgumentError.value(name, 'name', 'Unknown icon'),
+    };
   }
 }
 
@@ -185,11 +214,6 @@ const libraryLicenses = [
   ),
   LibraryLicense(name: 'Jaspr', license: 'MIT', href: 'https://github.com/schultek/jaspr'),
   LibraryLicense(name: 'Lucide', license: 'ISC', href: 'https://github.com/lucide-icons/lucide'),
-  LibraryLicense(
-    name: 'Material Symbols',
-    license: 'Apache-2.0',
-    href: 'https://github.com/google/material-design-icons',
-  ),
   LibraryLicense(name: 'Roboto', license: 'Apache-2.0', href: 'https://github.com/googlefonts/roboto'),
 ];
 

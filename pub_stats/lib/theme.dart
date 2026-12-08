@@ -26,10 +26,6 @@ Map<String, String> _palette({required bool dark}) => {
 
 @css
 List<StyleRule> get styles => [
-  css.import('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap'),
-  css.import(
-    'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block',
-  ),
   css.keyframes('spin', {
     'to': Styles(transform: .rotate(360.deg)),
   }),
@@ -108,13 +104,8 @@ List<StyleRule> get styles => [
     display: .inlineBlock,
     width: 24.px,
     height: 24.px,
-    overflow: .hidden,
     userSelect: .none,
-    fontFamily: const FontFamily('Material Symbols Outlined'),
-    fontSize: 24.px,
-    fontWeight: .w400,
-    lineHeight: 1.em,
-    raw: {'font-variation-settings': "'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24"},
+    flex: .none,
   ),
   css('.icon-btn, .text-btn, .avatar').styles(
     display: .inlineFlex,
@@ -480,7 +471,6 @@ List<StyleRule> get styles => [
   css('.chip-delete .icon').styles(
     width: 18.px,
     height: 18.px,
-    fontSize: 18.px,
   ),
   css('.history').styles(
     width: 100.percent,
@@ -609,7 +599,6 @@ List<StyleRule> get styles => [
     height: 1.2.rem,
     flex: .none,
     opacity: 0.9,
-    fontSize: 1.2.rem,
   ),
   css('.footer-card .repo').styles(
     display: .flex,
@@ -770,7 +759,6 @@ List<StyleRule> get styles => [
   css('.alert-mark .icon').styles(
     width: 28.px,
     height: 28.px,
-    fontSize: 28.px,
   ),
   css('.alert-head').styles(
     display: .flex,

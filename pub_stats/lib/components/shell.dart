@@ -139,6 +139,10 @@ class TopBar extends StatelessComponent {
                         button(
                           classes: 'elevated',
                           type: ButtonType.button,
+                          events: {
+                            'pointerenter': (_) => unawaited(controller.ensureAuth()),
+                            'focus': (_) => unawaited(controller.ensureAuth()),
+                          },
                           onClick: () => unawaited(_signIn(context)),
                           [.text('Manage Alerts')],
                         ),
@@ -147,6 +151,10 @@ class TopBar extends StatelessComponent {
                   if (!onAlerts)
                     div(
                       classes: 'narrow-only',
+                      events: {
+                        'pointerenter': (_) => unawaited(controller.ensureAuth()),
+                        'focusin': (_) => unawaited(controller.ensureAuth()),
+                      },
                       [
                         MenuButton(
                           icon: 'more_vert',
@@ -167,7 +175,16 @@ class TopBar extends StatelessComponent {
 
 Future<void> _signIn(BuildContext context) async {
   final controller = AppScope.of(context);
-  final signedIn = controller.account != null || await controller.signIn();
+  if (controller.account != null) {
+    context.push('/alerts');
+    return;
+  }
+  if (!controller.authLoaded) {
+    unawaited(controller.ensureAuth());
+    context.push('/alerts');
+    return;
+  }
+  final signedIn = await controller.signIn();
   if (signedIn) context.push('/alerts');
 }
 

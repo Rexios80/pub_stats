@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 
 import 'database.dart';
 import 'firebase.dart';
+import 'http_client.dart';
 import 'models.dart';
 import 'pub_client.dart';
 
@@ -19,6 +20,7 @@ bool isTelegramChatId(String value) => int.tryParse(value.trim()) != null;
 
 final _publisherId = RegExp(r'^([a-z0-9-]{1,63}\.)+[a-z0-9-]{1,63}$');
 const _sessionKey = 'pubstats.cache';
+const _signedInKey = 'pubstats.signedIn';
 
 bool isPublisherId(String value) {
   final name = value.trim().toLowerCase();
@@ -37,12 +39,10 @@ class AppController {
   final _namesByPrefix = <String, List<String>>{};
 
   var revision = 0;
-  var ready = false;
   var loading = false;
   var namesReady = false;
   var homeFailed = false;
   var countsLoaded = false;
-  String? startupError;
   ThemePreference theme = ThemePreference.system;
   TimeSpan timeSpan = TimeSpan.month;
   GlobalStats? globalStats;
@@ -60,18 +60,22 @@ class AppController {
   String? packageDialogTitle;
 
   var _request = 0;
-  var _countsRequest = 0;
+  var _homeRequest = 0;
   var _alertsRequest = 0;
   var _loadingAlerts = false;
-  List<String>? _pendingPackages;
-  var _refreshPending = false;
+  var _authListenerAttached = false;
+  Future<void>? _authInitTask;
   Timer? _snackTimer;
   StreamSubscription<web.Event>? _themeMedia;
   Future<void>? _namesTask;
   TimeSpan? _countsCoverage;
   TimeSpan? _statsCoverage;
+  TimeSpan? _inflightHomeSpan;
   List<String> _inflightPackages = [];
+  TimeSpan? _inflightPackagesSpan;
   final _cachedPackages = <String, PackageStats>{};
+
+  bool get authLoaded => isFirebaseAuthLoaded;
 
   void addListener(void Function() listener) => _listeners.add(listener);
 
@@ -84,32 +88,15 @@ class AppController {
     }
   }
 
-  Future<void> start() async {
+  void start() {
     _restoreTheme();
     _restoreSession();
+    scheduleAnalytics();
     try {
-      await initializeFirebase();
-      firebase.auth().onAuthStateChanged(
-        (JSAny? user) {
-          unawaited(_onAuth(user));
-        }.toJS,
-      );
-      startupError = null;
-    } catch (error) {
-      startupError = '$error';
-      ready = true;
-      notify();
-      return;
-    }
-    ready = true;
-    notify();
-
-    final pending = _pendingPackages;
-    _pendingPackages = null;
-    final refresh = _refreshPending;
-    _refreshPending = false;
-    final packages = pending == null ? null : loadPackages(pending, refresh: refresh);
-    await Future.wait([_loadHome(), ?packages]);
+      if (web.window.localStorage.getItem(_signedInKey) == '1') {
+        unawaited(ensureAuth());
+      }
+    } catch (_) {}
   }
 
   void dispose() {
@@ -156,12 +143,45 @@ class AppController {
     return stats;
   }
 
-  Future<void> loadPackages(List<String> packages, {bool refresh = false}) async {
-    if (!ready || startupError != null) {
-      _pendingPackages = packages;
-      _refreshPending = refresh;
-      return;
+  Future<void> ensureHome({bool force = false}) async {
+    final span = timeSpan;
+    final hasValidCache = globalStats != null && _covers(_countsCoverage, span) && countsLoaded;
+    if (!force && hasValidCache) return;
+    if (_inflightHomeSpan == span) return;
+
+    final request = ++_homeRequest;
+    _inflightHomeSpan = span;
+    if (!_covers(_countsCoverage, span) && countsLoaded) {
+      countsLoaded = false;
+      notify();
     }
+
+    try {
+      final data = await _database.home(span);
+      if (request != _homeRequest) return;
+      globalStats = data.global;
+      packageCounts = data.counts;
+      _countsCoverage = span;
+      countsLoaded = true;
+      homeFailed = false;
+      _persistSession();
+      notify();
+    } catch (_) {
+      if (request != _homeRequest) return;
+      if (globalStats == null) {
+        homeFailed = true;
+        notify();
+      } else if (!countsLoaded) {
+        countsLoaded = true;
+        snack('Unable to load package counts');
+        notify();
+      }
+    } finally {
+      if (request == _homeRequest) _inflightHomeSpan = null;
+    }
+  }
+
+  Future<void> loadPackages(List<String> packages, {bool refresh = false}) async {
     if (!refresh && settled(packages)) return;
     if (packages.length > chartColors.length) {
       snack('Cannot add more packages to compare');
@@ -183,15 +203,22 @@ class AppController {
       for (final stats in cached) {
         logSearch(stats.package);
       }
+      if (packages.length == 1) {
+        _database.prefetchHistory(packages.single);
+      }
       notify();
       return;
     }
-    if (!refresh && _samePackages(_inflightPackages, packages)) return;
+    final span = timeSpan;
+    if (!refresh && _inflightPackagesSpan == span && _samePackages(_inflightPackages, packages)) return;
 
     final request = ++_request;
-    final span = timeSpan;
     loading = true;
     _inflightPackages = List.of(packages);
+    _inflightPackagesSpan = span;
+    if (packages.length == 1 && !refresh) {
+      _database.prefetchHistory(packages.single);
+    }
     notify();
     try {
       final fetched = await Future.wait([
@@ -219,6 +246,7 @@ class AppController {
     } finally {
       if (request == _request) {
         _inflightPackages = [];
+        _inflightPackagesSpan = null;
         loading = false;
         notify();
       }
@@ -228,6 +256,7 @@ class AppController {
   void _finishEarly() {
     ++_request;
     _inflightPackages = [];
+    _inflightPackagesSpan = null;
     loading = false;
   }
 
@@ -235,18 +264,28 @@ class AppController {
     if (span == timeSpan) return;
     timeSpan = span;
     final packages = _packageNames();
-    final needCounts = !_covers(_countsCoverage, span);
-    final needStats = packages.isNotEmpty && !_covers(_statsCoverage, span);
-    if (!needCounts && !needStats) {
+    if (packages.isEmpty) {
+      final needCounts = !_covers(_countsCoverage, span);
+      if (!needCounts) {
+        notify();
+        return;
+      }
+      countsLoaded = false;
+      notify();
+      await ensureHome(force: true);
+      return;
+    }
+
+    final cached = _cachedStats(packages);
+    if (cached != null) {
+      loadedStats = cached;
+      settledPackages = List.of(packages);
       notify();
       return;
     }
-    if (needCounts) countsLoaded = false;
+
     notify();
-    await Future.wait([
-      if (needCounts) _fetchCounts(span),
-      if (needStats) loadPackages(packages, refresh: true),
-    ]);
+    await loadPackages(packages, refresh: true);
   }
 
   Future<String?> randomPackage() async {
@@ -260,48 +299,8 @@ class AppController {
     return names[_random.nextInt(names.length)];
   }
 
-  Future<List<HistoryEntry>> history(String package, {String? endBefore}) {
+  Future<HistoryPage> history(String package, {String? endBefore}) {
     return _database.history(package, endBefore: endBefore);
-  }
-
-  Future<DateTime> firstScan(String package) => _database.firstScan(package);
-
-  Future<void> _loadHome() {
-    return Future.wait([
-      if (globalStats == null) _loadGlobal(),
-      if (!_covers(_countsCoverage, timeSpan)) _fetchCounts(timeSpan),
-    ]);
-  }
-
-  Future<void> _loadGlobal() async {
-    try {
-      globalStats = await _database.globalStats();
-      homeFailed = false;
-      _persistSession();
-      notify();
-    } catch (_) {
-      if (globalStats == null) {
-        homeFailed = true;
-        notify();
-      }
-    }
-  }
-
-  Future<void> _fetchCounts(TimeSpan span) async {
-    final request = ++_countsRequest;
-    try {
-      final counts = await _database.packageCounts(span);
-      if (request != _countsRequest) return;
-      packageCounts = counts;
-      _countsCoverage = span;
-      countsLoaded = true;
-      _persistSession();
-    } catch (_) {
-      if (request != _countsRequest) return;
-      countsLoaded = true;
-      snack('Unable to load package counts');
-    }
-    notify();
   }
 
   List<String> _packageNames() {
@@ -320,16 +319,25 @@ class AppController {
 
   Future<PackageStats?> _fetch(String package, {required bool allowEmpty, required TimeSpan span}) async {
     try {
-      final results = await Future.wait<Object>([
-        _database.scores(package, span),
-        _database.packageData(package),
-      ]);
-      final snapshots = results[0] as List<ScoreSnapshot>;
-      if (snapshots.isEmpty && !allowEmpty) {
+      final stats = await _database.package(package, span);
+      if (stats.stats.isEmpty && !allowEmpty) {
         snack('No stats for $package in the selected time span');
         return null;
       }
-      return PackageStats(package: package, stats: snapshots, data: results[1] as PackageData);
+      return stats;
+    } on HttpStatusException catch (error) {
+      if (error.status == 404) {
+        if (!allowEmpty) snack('No stats for $package');
+        return null;
+      }
+      snack(
+        'Unable to get stats for $package',
+        actionLabel: 'COPY ERROR',
+        action: () {
+          unawaited(copy('Unable to get stats for $package\n$error'));
+        },
+      );
+      return null;
     } catch (error, stackTrace) {
       snack(
         'Unable to get stats for $package',
@@ -400,7 +408,7 @@ class AppController {
             if (data is! Map || points is! List) continue;
             _cachedPackages[entry.key.toString()] = PackageStats(
               package: entry.key.toString(),
-              data: PackageData.fromJson(asStringMap(data)),
+              data: PackageBadgeData.fromJson(asStringMap(data)),
               stats: [
                 for (final point in points)
                   if (point is Map) ScoreSnapshot.fromJson(asStringMap(point)),
@@ -440,16 +448,48 @@ class AppController {
     } catch (_) {}
   }
 
+  Future<void> ensureAuth() {
+    return _authInitTask ??=
+        () async {
+          final user = await ensureFirebaseAuth();
+          if (!_authListenerAttached) {
+            _authListenerAttached = true;
+            firebase.auth().onAuthStateChanged(
+              (JSAny? nextUser) {
+                unawaited(_onAuth(nextUser));
+              }.toJS,
+            );
+          }
+          await _onAuth(user);
+        }().catchError((Object error, StackTrace stackTrace) {
+          _authInitTask = null;
+          Error.throwWithStackTrace(error, stackTrace);
+        });
+  }
+
+  void _setSignedInFlag(bool value) {
+    try {
+      if (value) {
+        web.window.localStorage.setItem(_signedInKey, '1');
+      } else {
+        web.window.localStorage.removeItem(_signedInKey);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _onAuth(JSAny? user) async {
     if (user == null) {
+      _setSignedInFlag(false);
       _resetAccount();
       return;
     }
     final current = FirebaseUser(user as JSObject);
     if (current.isAnonymous) {
+      _setSignedInFlag(false);
       _resetAccount();
       return;
     }
+    _setSignedInFlag(true);
     await _adopt(Account(uid: current.uid, name: current.displayName, photoUrl: current.photoURL));
   }
 
@@ -464,6 +504,7 @@ class AppController {
   }
 
   Future<void> _adopt(Account next) async {
+    _setSignedInFlag(true);
     final sameUser = account?.uid == next.uid;
     account = next;
     if (sameUser && (alertsLoaded || _loadingAlerts)) {
@@ -504,6 +545,8 @@ class AppController {
 
   Future<bool> signIn() async {
     try {
+      await ensureAuth();
+      if (account != null) return true;
       await firebase.auth().signInWithPopup(GoogleAuthProvider()).toDart;
       final user = firebase.auth().currentUser;
       if (user == null || user.isAnonymous) return false;
@@ -518,8 +561,12 @@ class AppController {
   }
 
   Future<void> signOut() async {
+    _setSignedInFlag(false);
+    if (!authLoaded) {
+      _resetAccount();
+      return;
+    }
     await firebase.auth().signOut().toDart;
-    await firebase.auth().signInAnonymously().toDart;
   }
 
   Future<bool> addAlert({

@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:http/http.dart' as http;
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_lucide/generated_icons/git_fork.dart';
@@ -10,6 +8,7 @@ import 'package:pub_stats_core/pub_stats_core.dart';
 
 import '../app_scope.dart';
 import '../format.dart';
+import '../http_client.dart';
 
 class Icon extends StatelessComponent {
   const Icon(this.name, {super.key});
@@ -241,18 +240,17 @@ class _GitHubButtonState extends State<GitHubButton> {
 
   Future<void> _load() async {
     try {
-      final response = await http.get(Uri.https('api.github.com', '/repos/${component.repo}'));
-      if (response.statusCode != 200 || !mounted) return;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = await fetchJsonMap('https://api.github.com/repos/${component.repo}');
+      if (!mounted) return;
       final stars = data['stargazers_count'];
       final forks = data['forks_count'];
-      if (stars is! int || forks is! int || !mounted) return;
+      if (stars is! int || forks is! int) return;
       setState(() {
         _stars = stars;
         _forks = forks;
         _loaded = true;
       });
-    } on Object {
+    } catch (_) {
       // Live counts are optional. The repository link still works.
     }
   }
@@ -325,23 +323,22 @@ class _DiscordButtonState extends State<DiscordButton> {
 
   Future<void> _load() async {
     try {
-      final response = await http.get(
-        Uri.https('discord.com', '/api/v10/invites/${component.invite}', {'with_counts': 'true'}),
+      final data = await fetchJsonMap(
+        'https://discord.com/api/v10/invites/${Uri.encodeComponent(component.invite)}?with_counts=true',
       );
-      if (response.statusCode != 200 || !mounted) return;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (!mounted) return;
       final guild = data['guild'];
-      final name = guild is Map<String, dynamic> ? guild['name'] : null;
+      final name = guild is Map ? guild['name'] : null;
       final online = data['approximate_presence_count'];
       final members = data['approximate_member_count'];
-      if (name is! String || online is! int || members is! int || !mounted) return;
+      if (name is! String || online is! int || members is! int) return;
       setState(() {
         _name = name;
         _online = online;
         _members = members;
         _loaded = true;
       });
-    } on Object {
+    } catch (_) {
       // Live counts are optional. The invite link still works.
     }
   }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_router/jaspr_router.dart';
@@ -22,7 +20,7 @@ class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
-    unawaited(_controller.start());
+    _controller.start();
   }
 
   @override

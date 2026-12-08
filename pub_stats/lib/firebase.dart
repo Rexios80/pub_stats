@@ -12,6 +12,13 @@ const firebaseStorageBucket = 'pub-stats-collector.appspot.com';
 const firebaseMeasurementId = 'G-SVB0V0S48E';
 const recaptchaSiteKey = '6LeVDcodAAAAAFLXdyTIcFjcEGN-Gjl2nWrU08q5';
 
+const _firebaseCdn = 'https://www.gstatic.com/firebasejs/11.10.0';
+
+bool get isLocalhost {
+  final host = web.window.location.hostname;
+  return host == 'localhost' || host == '127.0.0.1';
+}
+
 @JS('firebase')
 external Firebase get firebase;
 
@@ -26,7 +33,6 @@ extension type Firebase._(JSObject _) implements JSObject {
 extension type FirebaseAuth._(JSObject _) implements JSObject {
   external FirebaseUser? get currentUser;
   external void useEmulator(String url);
-  external JSPromise signInAnonymously();
   external JSPromise signInWithPopup(JSAny provider);
   external JSPromise signOut();
   external void onAuthStateChanged(JSFunction callback);
@@ -81,55 +87,139 @@ extension type FirebaseAnalytics._(JSObject _) implements JSObject {
   external void logEvent(String name, JSAny? params);
 }
 
-Future<void> initializeFirebase() async {
-  final options = {
-    'apiKey': firebaseApiKey,
-    'authDomain': web.window.location.hostname,
-    'databaseURL': firebaseDatabaseUrl,
-    'projectId': firebaseProjectId,
-    'storageBucket': firebaseStorageBucket,
-    'messagingSenderId': firebaseMessagingSenderId,
-    'appId': firebaseAppId,
-    'measurementId': firebaseMeasurementId,
-  }.jsify();
+final _scriptTasks = <String, Future<void>>{};
+Future<void>? _appTask;
+Future<void>? _authTask;
+var _authLoaded = false;
+var _analyticsReady = false;
+var _analyticsScheduled = false;
+final _pendingSearches = <String>[];
 
+bool get isFirebaseAuthLoaded => _authLoaded;
+
+Future<void> _loadScript(String src) {
+  return _scriptTasks[src] ??= () {
+    final completer = Completer<void>();
+    final script = web.document.createElement('script') as web.HTMLScriptElement
+      ..src = src
+      ..async = true;
+    late final JSFunction onLoad;
+    late final JSFunction onError;
+    onLoad = (web.Event _) {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+      if (!completer.isCompleted) completer.complete();
+    }.toJS;
+    onError = (web.Event _) {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
+      _scriptTasks.remove(src);
+      if (!completer.isCompleted) completer.completeError(Exception('Failed to load $src'));
+    }.toJS;
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+    (web.document.head ?? web.document.documentElement)?.append(script);
+    return completer.future;
+  }();
+}
+
+Future<void> _ensureApp() {
+  return _appTask ??=
+      () async {
+        await _loadScript('$_firebaseCdn/firebase-app-compat.js');
+        final options = {
+          'apiKey': firebaseApiKey,
+          'authDomain': web.window.location.hostname,
+          'databaseURL': firebaseDatabaseUrl,
+          'projectId': firebaseProjectId,
+          'storageBucket': firebaseStorageBucket,
+          'messagingSenderId': firebaseMessagingSenderId,
+          'appId': firebaseAppId,
+          'measurementId': firebaseMeasurementId,
+        }.jsify();
+
+        try {
+          firebase.initializeApp(options);
+        } catch (_) {}
+      }().catchError((Object error, StackTrace stackTrace) {
+        _appTask = null;
+        Error.throwWithStackTrace(error, stackTrace);
+      });
+}
+
+Future<FirebaseUser?> ensureFirebaseAuth() {
+  if (_authTask case final task?) {
+    return task.then((_) => firebase.auth().currentUser);
+  }
+  final task = () async {
+    await _ensureApp();
+    await Future.wait([
+      _loadScript('$_firebaseCdn/firebase-auth-compat.js'),
+      _loadScript('$_firebaseCdn/firebase-database-compat.js'),
+      if (!isLocalhost) _loadScript('$_firebaseCdn/firebase-app-check-compat.js'),
+    ]);
+
+    final auth = firebase.auth();
+    if (isLocalhost) {
+      try {
+        auth.useEmulator('http://127.0.0.1:9099');
+        firebase.database().useEmulator('127.0.0.1', 9000);
+      } catch (_) {}
+    } else {
+      try {
+        firebase.appCheck().activate(ReCaptchaV3Provider(recaptchaSiteKey), true);
+      } catch (_) {}
+    }
+
+    if (auth.currentUser == null) {
+      final firstUser = Completer<JSAny?>();
+      auth.onAuthStateChanged(
+        (JSAny? user) {
+          if (!firstUser.isCompleted) firstUser.complete(user);
+        }.toJS,
+      );
+      await firstUser.future.timeout(const Duration(seconds: 10), onTimeout: () => null);
+    }
+    _authLoaded = true;
+  }();
+  _authTask = task.catchError((Object error, StackTrace stackTrace) {
+    _authTask = null;
+    Error.throwWithStackTrace(error, stackTrace);
+  });
+  return _authTask!.then((_) => firebase.auth().currentUser);
+}
+
+void scheduleAnalytics() {
+  if (isLocalhost || _analyticsScheduled) return;
+  _analyticsScheduled = true;
+  Timer(const Duration(seconds: 3), () => unawaited(_initAnalytics()));
+}
+
+Future<void> _initAnalytics() async {
   try {
-    firebase.initializeApp(options);
+    await _ensureApp();
+    await _loadScript('$_firebaseCdn/firebase-analytics-compat.js');
+    // First call starts automatic page and session collection.
+    firebase.analytics().logEvent('app_open', {}.jsify());
+    _analyticsReady = true;
+    for (final term in _pendingSearches) {
+      firebase.analytics().logEvent('search', {'search_term': term}.jsify());
+    }
+    _pendingSearches.clear();
   } catch (_) {}
-
-  final host = web.window.location.hostname;
-  if (host == 'localhost' || host == '127.0.0.1') {
-    firebase.auth().useEmulator('http://127.0.0.1:9099');
-    firebase.database().useEmulator('127.0.0.1', 9000);
-  } else {
-    try {
-      firebase.appCheck().activate(ReCaptchaV3Provider(recaptchaSiteKey), true);
-    } catch (_) {}
-    try {
-      // First call starts automatic page and session collection.
-      firebase.analytics().logEvent('app_open', {}.jsify());
-    } catch (_) {}
-  }
-
-  final auth = firebase.auth();
-  if (auth.currentUser != null) return;
-
-  final firstUser = Completer<JSAny?>();
-  auth.onAuthStateChanged(
-    (JSAny? user) {
-      if (!firstUser.isCompleted) firstUser.complete(user);
-    }.toJS,
-  );
-  final user = await firstUser.future.timeout(const Duration(seconds: 10), onTimeout: () => null);
-  if (user == null && auth.currentUser == null) {
-    await auth.signInAnonymously().toDart;
-  }
 }
 
 void logSearch(String term) {
-  try {
-    firebase.analytics().logEvent('search', {'search_term': term}.jsify());
-  } catch (_) {}
+  if (isLocalhost) return;
+  if (_analyticsReady) {
+    try {
+      firebase.analytics().logEvent('search', {'search_term': term}.jsify());
+    } catch (_) {}
+    return;
+  }
+  if (_pendingSearches.length < 20) {
+    _pendingSearches.add(term);
+  }
 }
 
 Object? normalizeJson(Object? value) {

@@ -31,7 +31,9 @@ class _HomeState extends State<Home> {
     if (_routeKey != routeKey) {
       _routeKey = routeKey;
       Future.microtask(() {
-        if (mounted) unawaited(controller.loadPackages(packages));
+        if (!mounted) return;
+        if (packages.isEmpty) unawaited(controller.ensureHome());
+        unawaited(controller.loadPackages(packages));
       });
     }
     final title = switch (packages.length) {
@@ -39,22 +41,6 @@ class _HomeState extends State<Home> {
       1 => '${packages.single} · pubstats',
       _ => 'Comparing · pubstats',
     };
-
-    if (controller.startupError case final error?) {
-      return div(
-        classes: 'page',
-        [
-          Document.head(title: 'pubstats'),
-          div(
-            classes: 'message',
-            [
-              strong([.text('Unable to load pubstats')]),
-              p([.text(error)]),
-            ],
-          ),
-        ],
-      );
-    }
 
     if (packages.isEmpty) {
       return div(
@@ -266,7 +252,7 @@ class PackageStatsView extends StatelessComponent {
           classes: 'hint',
           [.text('Hover/touch the charts for more information')],
         ),
-        if (stats.length == 1 && controller.ready) HistoryList(package: stats.first.package),
+        if (stats.length == 1) HistoryList(key: ValueKey(stats.first.package), package: stats.first.package),
       ],
     );
   }
@@ -426,19 +412,16 @@ class _HistoryListState extends State<HistoryList> {
     if (more && mounted) setState(() {});
     final controller = AppScope.of(context);
     final endBefore = more && _entries.isNotEmpty ? _entries.last.timestamp.secondsSinceEpoch.toString() : null;
-    final pageFuture = controller.history(component.package, endBefore: endBefore);
-    final scanFuture = endBefore == null ? _firstScanOf(component.package) : null;
     try {
-      final page = await pageFuture;
-      final scan = scanFuture == null ? _firstScan : await scanFuture;
+      final page = await controller.history(component.package, endBefore: endBefore);
       final fresh = endBefore == null
-          ? page
-          : page.where((entry) => entry.timestamp.isBefore(_entries.last.timestamp)).toList();
+          ? page.entries
+          : page.entries.where((entry) => entry.timestamp.isBefore(_entries.last.timestamp)).toList();
       if (!mounted) return;
       setState(() {
         _entries.addAll(fresh);
-        _firstScan = scan ?? _firstScan;
-        _hasMore = fresh.isNotEmpty && page.length >= 20;
+        _firstScan = page.firstScan ?? _firstScan;
+        _hasMore = fresh.isNotEmpty && page.entries.length >= 20;
         _loading = false;
         _busy = false;
       });
@@ -455,14 +438,6 @@ class _HistoryListState extends State<HistoryList> {
       controller.snack('Unable to load history');
     } finally {
       _busy = false;
-    }
-  }
-
-  Future<DateTime?> _firstScanOf(String package) async {
-    try {
-      return await AppScope.of(context).firstScan(package);
-    } catch (_) {
-      return null;
     }
   }
 

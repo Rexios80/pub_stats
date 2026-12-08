@@ -86,12 +86,48 @@ class PackageCount {
   final int count;
 }
 
+class PackageBadgeData {
+  const PackageBadgeData({this.popularityScore, this.overallRank, this.numDependents});
+
+  final int? popularityScore;
+  final int? overallRank;
+  final int? numDependents;
+
+  factory PackageBadgeData.fromJson(Map<String, dynamic> json) {
+    return PackageBadgeData(
+      popularityScore: (json['ps2'] as num?)?.toInt(),
+      overallRank: (json['n'] as num?)?.toInt(),
+      numDependents: (json['nd'] as num?)?.toInt(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'ps2': ?popularityScore,
+    'n': ?overallRank,
+    'nd': ?numDependents,
+  };
+}
+
+class HomeData {
+  const HomeData({required this.global, required this.counts});
+
+  final GlobalStats global;
+  final List<PackageCount> counts;
+}
+
+class HistoryPage {
+  const HistoryPage({required this.entries, this.firstScan});
+
+  final List<HistoryEntry> entries;
+  final DateTime? firstScan;
+}
+
 class PackageStats {
   const PackageStats({required this.package, required this.stats, required this.data});
 
   final String package;
   final List<ScoreSnapshot> stats;
-  final PackageData data;
+  final PackageBadgeData data;
 }
 
 class HistoryEntry {

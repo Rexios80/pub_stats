@@ -11,6 +11,7 @@ import 'package:firebase_js_interop/node.dart';
 import 'package:pub_stats_collector/fetch_package_data.dart';
 import 'package:pub_stats_core/pub_stats_core.dart';
 
+import 'api.dart';
 import 'assets/logo.dart';
 import 'interop/badge_maker.dart';
 import 'interop/source_map_support.dart';
@@ -80,6 +81,16 @@ void main() {
             .toJS;
 
         return response.setHeader('Content-Type', 'image/svg+xml').send(badge);
+      });
+    }.toJS,
+  );
+
+  exports['api'] = FirebaseFunctions.https.onRequest(
+    HttpsOptions(cors: true.toJS, serviceAccount: runtimeServiceAccount.toJS),
+    (Request request, express.Response response) {
+      return promise(() async {
+        await handleApi(database, request, response);
+        return null;
       });
     }.toJS,
   );

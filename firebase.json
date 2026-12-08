@@ -32,6 +32,15 @@
               "value": "public, max-age=3600, s-maxage=7200"
             }
           ]
+        },
+        {
+          "source": "/images/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, s-maxage=604800"
+            }
+          ]
         }
       ]
     },
@@ -47,6 +56,17 @@
         {
           "source": "**",
           "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "/images/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=86400, s-maxage=604800"
+            }
+          ]
         }
       ]
     }

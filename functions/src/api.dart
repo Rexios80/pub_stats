@@ -10,7 +10,7 @@ import 'package:pub_stats_core/pub_stats_core.dart';
 const _cacheOk =
     'public, max-age=300, s-maxage=3600, stale-while-revalidate=43200';
 const _cacheNotFound = 'public, max-age=60, s-maxage=300';
-const _cacheBadRequest = 'public, max-age=86400, s-maxage=86400';
+const _cacheUnknownRoute = 'public, max-age=86400, s-maxage=86400';
 const _cacheNoStore = 'no-store';
 
 /// Hour keys stay below 1e9. This end bound keeps legacy unix-second keys out of
@@ -47,18 +47,12 @@ Future<void> handleApi(
   }
 
   final rawPath = request.path;
-  final path = rawPath == '/api'
-      ? '/'
-      : rawPath.startsWith('/api/')
-      ? rawPath.substring(4)
-      : rawPath;
+  final path = rawPath.startsWith('/api/') ? rawPath.substring(4) : rawPath;
 
   try {
-    if (_homeRoute.firstMatch(path) case final match?) {
-      if (match[1] case final span?) {
-        await _handleHome(database, response, _spanDays[span]);
-        return;
-      }
+    if (_homeRoute.firstMatch(path)?[1] case final span?) {
+      await _handleHome(database, response, _spanDays[span]);
+      return;
     }
 
     if (_packageRoute.firstMatch(path) case final match?) {
@@ -76,7 +70,7 @@ Future<void> handleApi(
     }
 
     response
-        .setHeader('Cache-Control', _cacheBadRequest)
+        .setHeader('Cache-Control', _cacheUnknownRoute)
         .status(404)
         .json(_error('Not found'));
   } catch (e) {

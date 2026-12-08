@@ -13,6 +13,12 @@
       ],
       "rewrites": [
         {
+          "source": "/api/**",
+          "function": {
+            "functionId": "api"
+          }
+        },
+        {
           "source": "/badges/**",
           "function": {
             "functionId": "badges"
@@ -44,6 +50,12 @@
         "**/node_modules/**"
       ],
       "rewrites": [
+        {
+          "source": "/api/**",
+          "function": {
+            "functionId": "api"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"

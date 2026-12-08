@@ -31,6 +31,14 @@ class _AlertsPageState extends State<AlertsPage> {
   var _signingIn = false;
 
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (mounted) unawaited(AppScope.of(context).ensureAuth());
+    });
+  }
+
+  @override
   Component build(BuildContext context) {
     final controller = AppScope.of(context);
     if (controller.account == null) return _gate();
@@ -463,14 +471,15 @@ class _AlertsPageState extends State<AlertsPage> {
         ignore: _watch == _Watch.system ? const {} : Set.of(_ignored),
       );
     } finally {
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        if (!added) return;
-        _name = '';
-        _suggestOpen = false;
-        _active = 0;
-      });
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          if (!added) return;
+          _name = '';
+          _suggestOpen = false;
+          _active = 0;
+        });
+      }
     }
   }
 }

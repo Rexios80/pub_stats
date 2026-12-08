@@ -1,15 +1,31 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
+import 'package:jaspr_lucide/generated_icons/arrow_left_right.dart';
+import 'package:jaspr_lucide/generated_icons/bell.dart';
+import 'package:jaspr_lucide/generated_icons/chevron_down.dart';
+import 'package:jaspr_lucide/generated_icons/chevron_up.dart';
+import 'package:jaspr_lucide/generated_icons/dices.dart';
+import 'package:jaspr_lucide/generated_icons/ellipsis_vertical.dart';
 import 'package:jaspr_lucide/generated_icons/git_fork.dart';
+import 'package:jaspr_lucide/generated_icons/info.dart';
+import 'package:jaspr_lucide/generated_icons/moon.dart';
+import 'package:jaspr_lucide/generated_icons/scale.dart';
+import 'package:jaspr_lucide/generated_icons/search.dart';
 import 'package:jaspr_lucide/generated_icons/star.dart';
+import 'package:jaspr_lucide/generated_icons/sun.dart';
+import 'package:jaspr_lucide/generated_icons/sun_moon.dart';
+import 'package:jaspr_lucide/generated_icons/trash2.dart';
+import 'package:jaspr_lucide/generated_icons/user.dart';
+import 'package:jaspr_lucide/generated_icons/x.dart';
 import 'package:pub_stats_core/pub_stats_core.dart';
+import 'package:web/web.dart' as web;
 
 import '../app_scope.dart';
 import '../format.dart';
+import '../http_client.dart';
 
 class Icon extends StatelessComponent {
   const Icon(this.name, {super.key});
@@ -18,11 +34,25 @@ class Icon extends StatelessComponent {
 
   @override
   Component build(BuildContext context) {
-    return span(
-      classes: 'icon',
-      attributes: {'aria-hidden': 'true'},
-      [.text(name)],
-    );
+    const attrs = {'aria-hidden': 'true'};
+    return switch (name) {
+      'balance' => Scale(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_auto' => SunMoon(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_4' => Moon(width: null, height: null, classes: 'icon', attributes: attrs),
+      'brightness_7' => Sun(width: null, height: null, classes: 'icon', attributes: attrs),
+      'casino' => Dices(width: null, height: null, classes: 'icon', attributes: attrs),
+      'close' => X(width: null, height: null, classes: 'icon', attributes: attrs),
+      'delete' => Trash2(width: null, height: null, classes: 'icon', attributes: attrs),
+      'expand_less' => ChevronUp(width: null, height: null, classes: 'icon', attributes: attrs),
+      'expand_more' => ChevronDown(width: null, height: null, classes: 'icon', attributes: attrs),
+      'info' => Info(width: null, height: null, classes: 'icon', attributes: attrs),
+      'more_vert' => EllipsisVertical(width: null, height: null, classes: 'icon', attributes: attrs),
+      'notifications' => Bell(width: null, height: null, classes: 'icon', attributes: attrs),
+      'person' => User(width: null, height: null, classes: 'icon', attributes: attrs),
+      'search' => Search(width: null, height: null, classes: 'icon', attributes: attrs),
+      'swap_horiz' => ArrowLeftRight(width: null, height: null, classes: 'icon', attributes: attrs),
+      _ => throw ArgumentError.value(name, 'name', 'Unknown icon'),
+    };
   }
 }
 
@@ -185,11 +215,6 @@ const libraryLicenses = [
   ),
   LibraryLicense(name: 'Jaspr', license: 'MIT', href: 'https://github.com/schultek/jaspr'),
   LibraryLicense(name: 'Lucide', license: 'ISC', href: 'https://github.com/lucide-icons/lucide'),
-  LibraryLicense(
-    name: 'Material Symbols',
-    license: 'Apache-2.0',
-    href: 'https://github.com/google/material-design-icons',
-  ),
   LibraryLicense(name: 'Roboto', license: 'Apache-2.0', href: 'https://github.com/googlefonts/roboto'),
 ];
 
@@ -211,7 +236,9 @@ class LicensesButton extends StatelessComponent {
           classes: 'repo',
           [
             span(classes: 'repo-name', [.text('Licenses')]),
-            span(classes: 'repo-stats', [span([.text(label)])]),
+            span(classes: 'repo-stats', [
+              span([.text(label)]),
+            ]),
           ],
         ),
       ],
@@ -229,30 +256,61 @@ class GitHubButton extends StatefulComponent {
 }
 
 class _GitHubButtonState extends State<GitHubButton> {
+  static const _ttl = Duration(hours: 1);
+
   var _loaded = false;
   var _stars = 0;
   var _forks = 0;
 
+  String get _storageKey => 'pubstats.gh.${component.repo}';
+
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final fresh = _restore();
+    if (!fresh) unawaited(_load());
+  }
+
+  bool _restore() {
+    try {
+      final raw = web.window.localStorage.getItem(_storageKey);
+      if (raw == null || raw.isEmpty) return false;
+      final data = jsonDecode(raw);
+      if (data is! Map) return false;
+      final stars = data['s'];
+      final forks = data['f'];
+      final ts = data['t'];
+      if (stars is! int || forks is! int || ts is! String) return false;
+      final cachedAt = DateTime.tryParse(ts);
+      if (cachedAt == null) return false;
+      _stars = stars;
+      _forks = forks;
+      _loaded = true;
+      return DateTime.now().difference(cachedAt) < _ttl;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _load() async {
     try {
-      final response = await http.get(Uri.https('api.github.com', '/repos/${component.repo}'));
-      if (response.statusCode != 200 || !mounted) return;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = await fetchJsonMap('https://api.github.com/repos/${component.repo}');
+      if (!mounted) return;
       final stars = data['stargazers_count'];
       final forks = data['forks_count'];
-      if (stars is! int || forks is! int || !mounted) return;
+      if (stars is! int || forks is! int) return;
+      try {
+        web.window.localStorage.setItem(
+          _storageKey,
+          jsonEncode({'s': stars, 'f': forks, 't': DateTime.now().toIso8601String()}),
+        );
+      } catch (_) {}
       setState(() {
         _stars = stars;
         _forks = forks;
         _loaded = true;
       });
-    } on Object {
+    } catch (_) {
       // Live counts are optional. The repository link still works.
     }
   }
@@ -312,36 +370,69 @@ class DiscordButton extends StatefulComponent {
 }
 
 class _DiscordButtonState extends State<DiscordButton> {
+  static const _ttl = Duration(hours: 1);
+
   var _loaded = false;
   var _name = '';
   var _online = 0;
   var _members = 0;
 
+  String get _storageKey => 'pubstats.dc.${component.invite}';
+
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    final fresh = _restore();
+    if (!fresh) unawaited(_load());
+  }
+
+  bool _restore() {
+    try {
+      final raw = web.window.localStorage.getItem(_storageKey);
+      if (raw == null || raw.isEmpty) return false;
+      final data = jsonDecode(raw);
+      if (data is! Map) return false;
+      final name = data['n'];
+      final online = data['o'];
+      final members = data['m'];
+      final ts = data['t'];
+      if (name is! String || online is! int || members is! int || ts is! String) return false;
+      final cachedAt = DateTime.tryParse(ts);
+      if (cachedAt == null) return false;
+      _name = name;
+      _online = online;
+      _members = members;
+      _loaded = true;
+      return DateTime.now().difference(cachedAt) < _ttl;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _load() async {
     try {
-      final response = await http.get(
-        Uri.https('discord.com', '/api/v10/invites/${component.invite}', {'with_counts': 'true'}),
+      final data = await fetchJsonMap(
+        'https://discord.com/api/v10/invites/${Uri.encodeComponent(component.invite)}?with_counts=true',
       );
-      if (response.statusCode != 200 || !mounted) return;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (!mounted) return;
       final guild = data['guild'];
-      final name = guild is Map<String, dynamic> ? guild['name'] : null;
+      final name = guild is Map ? guild['name'] : null;
       final online = data['approximate_presence_count'];
       final members = data['approximate_member_count'];
-      if (name is! String || online is! int || members is! int || !mounted) return;
+      if (name is! String || online is! int || members is! int) return;
+      try {
+        web.window.localStorage.setItem(
+          _storageKey,
+          jsonEncode({'n': name, 'o': online, 'm': members, 't': DateTime.now().toIso8601String()}),
+        );
+      } catch (_) {}
       setState(() {
         _name = name;
         _online = online;
         _members = members;
         _loaded = true;
       });
-    } on Object {
+    } catch (_) {
       // Live counts are optional. The invite link still works.
     }
   }
@@ -355,7 +446,9 @@ class _DiscordButtonState extends State<DiscordButton> {
       target: Target.blank,
       attributes: {
         'rel': 'noopener noreferrer',
-        'aria-label': _loaded ? '$_name, $_online online, $_members ${_members == 1 ? 'member' : 'members'}' : 'Discord',
+        'aria-label': _loaded
+            ? '$_name, $_online online, $_members ${_members == 1 ? 'member' : 'members'}'
+            : 'Discord',
       },
       [
         const DiscordIcon(),

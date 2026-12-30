@@ -34,17 +34,18 @@ class _HomeState extends State<Home> {
         if (mounted) unawaited(controller.loadPackages(packages));
       });
     }
+    const homeTitle = 'pubstats · Dart and Flutter package stats';
     final title = switch (packages.length) {
-      0 => 'pubstats',
+      0 => homeTitle,
       1 => '${packages.single} · pubstats',
-      _ => 'Comparing · pubstats',
+      _ => '${packages.join(' vs ')} · pubstats',
     };
 
     if (controller.startupError case final error?) {
       return div(
         classes: 'page',
         [
-          Document.head(title: 'pubstats'),
+          Document.head(title: homeTitle),
           div(
             classes: 'message',
             [

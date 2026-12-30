@@ -69,11 +69,10 @@ class StatChart extends StatelessComponent {
               .text(only.isEmpty ? 'No data' : 'Not enough data to show chart'),
             ],
           ),
-        if (plotted.isNotEmpty && only.length >= 2)
-          div(styles: Styles(height: 12.px), []),
+        if (plotted.isNotEmpty && only.length >= 2) div(styles: Styles(height: 6.px), []),
         if (plotted.isNotEmpty && only.length >= 2)
           ChangeOverview(first: only.first.value, last: only.last.value, formatValue: formatValue),
-        if (plotted.isNotEmpty) div(styles: Styles(height: 32.px), []),
+        if (plotted.isNotEmpty) div(styles: Styles(height: 18.px), []),
         if (plotted.isNotEmpty)
           LinePlot(
             plotId: _plotId(label, plotted),
@@ -104,16 +103,16 @@ class ChangeOverview extends StatelessComponent {
   Component build(BuildContext context) {
     final change = (last - first).round();
     final (text, tone) = switch (change) {
-      > 0 => ('(+${formatValue(change)})', 'positive'),
-      < 0 => ('(${formatValue(change)})', 'negative'),
-      _ => ('(0)', 'flat'),
+      > 0 => ('+${formatValue(change)}', 'positive'),
+      < 0 => (formatValue(change), 'negative'),
+      _ => ('±0', 'flat'),
     };
     return div(
       classes: 'overview',
       [
-        span([.text(formatValue(last.round()))]),
+        span(classes: 'overview-value', [.text(formatValue(last.round()))]),
         span(
-          classes: tone,
+          classes: 'overview-delta $tone',
           [.text(text)],
         ),
       ],
@@ -147,117 +146,184 @@ class _LinePlotState extends State<LinePlot> {
   _Hover? _hover;
 
   @override
+  void didUpdateComponent(LinePlot oldComponent) {
+    super.didUpdateComponent(oldComponent);
+    if (component.plotId != oldComponent.plotId || component.series != oldComponent.series) {
+      _hover = null;
+    }
+  }
+
+  @override
   Component build(BuildContext context) {
     final domain = _domain(component.series, component.minY, component.maxY, component.padFlat);
     final ticks = [for (var i = 0; i < 4; i++) domain.maxY - (domain.maxY - domain.minY) * i / 3];
+    final singleSeries = component.series.length == 1 ? component.series.first : null;
+    final areaGradId = 'area-${component.plotId}';
+    final areaGradUrl = 'url(${web.window.location.href.split('#').first}#$areaGradId)';
     return div(
-      classes: 'chart-body',
+      classes: 'chart-plot-wrap',
       [
         div(
-          classes: 'y-labels',
+          classes: 'chart-body',
           [
-            for (final tick in ticks) span([.text(component.formatValue(tick.round()))]),
+            div(
+              classes: 'y-labels',
+              [
+                for (final tick in ticks) span([.text(component.formatValue(tick.round()))]),
+              ],
+            ),
+            div(
+              id: component.plotId,
+              classes: 'plot',
+              events: {
+                'pointermove': (event) => _move(event, domain),
+                'pointerdown': (event) => _move(event, domain),
+                'pointerleave': (_) => setState(() => _hover = null),
+              },
+              [
+                svg(
+                  viewBox: '0 0 100 100',
+                  attributes: {'preserveAspectRatio': 'none'},
+                  [
+                    if (singleSeries != null)
+                      Component.element(
+                        tag: 'defs',
+                        children: [
+                          Component.element(
+                            tag: 'linearGradient',
+                            attributes: {'id': areaGradId, 'x1': '0', 'y1': '0', 'x2': '0', 'y2': '1'},
+                            children: [
+                              Component.element(
+                                tag: 'stop',
+                                attributes: {
+                                  'offset': '0%',
+                                  'stop-color': singleSeries.color,
+                                  'stop-opacity': '0.22',
+                                },
+                              ),
+                              Component.element(
+                                tag: 'stop',
+                                attributes: {
+                                  'offset': '100%',
+                                  'stop-color': singleSeries.color,
+                                  'stop-opacity': '0',
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    for (final yPos in ['0.5', '33.33', '66.67'])
+                      line(
+                        x1: '0',
+                        y1: yPos,
+                        x2: '100',
+                        y2: yPos,
+                        stroke: .variable('--grid'),
+                        strokeWidth: '1',
+                        attributes: {
+                          'vector-effect': 'non-scaling-stroke',
+                          'stroke-dasharray': '3 3',
+                        },
+                        [],
+                      ),
+                    line(
+                      x1: '0',
+                      y1: '99.5',
+                      x2: '100',
+                      y2: '99.5',
+                      stroke: .variable('--border-strong'),
+                      strokeWidth: '1',
+                      attributes: {'vector-effect': 'non-scaling-stroke'},
+                      [],
+                    ),
+                    if (singleSeries != null)
+                      polygon(
+                        points: _areaPoints(singleSeries.points, domain),
+                        fill: Color(areaGradUrl),
+                        [],
+                      ),
+                    for (final series in component.series)
+                      polyline(
+                        points: _linePoints(series.points, domain),
+                        fill: Colors.transparent,
+                        stroke: Color(series.color),
+                        strokeWidth: '2',
+                        attributes: {
+                          'vector-effect': 'non-scaling-stroke',
+                          'stroke-linejoin': 'round',
+                          'stroke-linecap': 'round',
+                        },
+                        [],
+                      ),
+                  ],
+                ),
+                if (component.series.every((series) => series.points.length < 10))
+                  for (final series in component.series)
+                    for (final point in series.points)
+                      span(
+                        classes: 'dot',
+                        styles: Styles(
+                          raw: {
+                            'left': '${_x(point.time, domain)}%',
+                            'top': '${_y(point.value, domain)}%',
+                            'background': series.color,
+                          },
+                        ),
+                        [],
+                      ),
+                if (_hover != null) ...[
+                  div(
+                    classes: 'guide',
+                    styles: Styles(position: .absolute(left: _hover!.localX.px)),
+                    [],
+                  ),
+                  for (final item in _hover!.values)
+                    span(
+                      classes: 'hover-dot',
+                      styles: Styles(
+                        raw: {
+                          'left': '${_x(item.$4, domain)}%',
+                          'top': '${_y(item.$3, domain)}%',
+                          'background': item.$1,
+                        },
+                      ),
+                      [],
+                    ),
+                  div(
+                    classes: 'tooltip',
+                    styles: Styles(
+                      position: _hover!.flip
+                          ? .absolute(right: _hover!.edge.px, top: 8.px)
+                          : .absolute(left: _hover!.edge.px, top: 8.px),
+                    ),
+                    [
+                      div(classes: 'tooltip-date', [.text(chartDate(_hover!.time))]),
+                      for (final item in _hover!.values)
+                        div([
+                          span(
+                            classes: 'swatch',
+                            styles: Styles(backgroundColor: Color(item.$1)),
+                            [],
+                          ),
+                          .text(
+                            component.series.length > 1
+                                ? '${item.$2} ${component.formatValue(item.$3)}'
+                                : component.formatValue(item.$3),
+                          ),
+                        ]),
+                    ],
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
         div(
-          id: component.plotId,
-          classes: 'plot',
-          events: {
-            'pointermove': (event) => _move(event, domain),
-            'pointerdown': (event) => _move(event, domain),
-            'pointerleave': (_) => setState(() => _hover = null),
-          },
+          classes: 'x-labels',
           [
-            svg(
-              viewBox: '0 0 100 100',
-              attributes: {'preserveAspectRatio': 'none'},
-              [
-                line(
-                  x1: '0',
-                  y1: '99.5',
-                  x2: '100',
-                  y2: '99.5',
-                  stroke: .variable('--on-surface'),
-                  strokeWidth: '1',
-                  attributes: {'vector-effect': 'non-scaling-stroke'},
-                  [],
-                ),
-                line(
-                  x1: '0.5',
-                  y1: '0',
-                  x2: '0.5',
-                  y2: '100',
-                  stroke: .variable('--on-surface'),
-                  strokeWidth: '1',
-                  attributes: {'vector-effect': 'non-scaling-stroke'},
-                  [],
-                ),
-                for (final series in component.series)
-                  polyline(
-                    points: series.points
-                        .map((point) {
-                          final x = _x(point.time, domain);
-                          final y = _y(point.value, domain);
-                          return '${x.toStringAsFixed(2)},${y.toStringAsFixed(2)}';
-                        })
-                        .join(' '),
-                    fill: Colors.transparent,
-                    stroke: Color(series.color),
-                    strokeWidth: '2',
-                    attributes: {
-                      'vector-effect': 'non-scaling-stroke',
-                      'stroke-linejoin': 'round',
-                      'stroke-linecap': 'round',
-                    },
-                    [],
-                  ),
-              ],
-            ),
-            if (component.series.every((series) => series.points.length < 10))
-              for (final series in component.series)
-                for (final point in series.points)
-                  span(
-                    classes: 'dot',
-                    styles: Styles(
-                      raw: {
-                        'left': '${_x(point.time, domain)}%',
-                        'top': '${_y(point.value, domain)}%',
-                        'background': series.color,
-                      },
-                    ),
-                    [],
-                  ),
-            if (_hover != null) ...[
-              div(
-                classes: 'guide',
-                styles: Styles(position: .absolute(left: _hover!.localX.px)),
-                [],
-              ),
-              div(
-                classes: 'tooltip',
-                styles: Styles(
-                  position: _hover!.flip
-                      ? .absolute(right: _hover!.edge.px, top: 8.px)
-                      : .absolute(left: _hover!.edge.px, top: 8.px),
-                ),
-                [
-                  div([.text(shortDate(_hover!.time))]),
-                  for (final item in _hover!.values)
-                    div([
-                      span(
-                        classes: 'swatch',
-                        styles: Styles(backgroundColor: Color(item.$1)),
-                        [],
-                      ),
-                      .text(
-                        component.series.length > 1
-                            ? '${item.$2} ${component.formatValue(item.$3)}'
-                            : component.formatValue(item.$3),
-                      ),
-                    ]),
-                ],
-              ),
-            ],
+            span([.text(chartDate(domain.startTime))]),
+            span([.text(chartDate(domain.endTime))]),
           ],
         ),
       ],
@@ -270,11 +336,9 @@ class _LinePlotState extends State<LinePlot> {
     if (rect == null || rect.width == 0) return;
     final localX = pointer.clientX - rect.left;
     final fraction = (localX / rect.width).clamp(0, 1).toDouble();
-    final flip = localX > rect.width / 2;
-    final edge = flip ? rect.width - localX + 12 : localX + 12;
     final millis = domain.minX + (domain.maxX - domain.minX) * fraction;
-    final time = DateTime.fromMillisecondsSinceEpoch(millis.round());
-    final values = <(String, String, double)>[];
+    var time = DateTime.fromMillisecondsSinceEpoch(millis.round());
+    final values = <(String, String, double, DateTime)>[];
     for (final series in component.series) {
       if (series.points.isEmpty) continue;
       var best = series.points.first;
@@ -286,10 +350,33 @@ class _LinePlotState extends State<LinePlot> {
           bestDistance = distance;
         }
       }
-      values.add((series.color, series.label, best.value));
+      values.add((series.color, series.label, best.value, best.time));
     }
-    setState(() => _hover = _Hover(localX: localX, flip: flip, edge: edge, time: time, values: values));
+    var guideX = localX;
+    if (component.series.length == 1 && values.isNotEmpty) {
+      time = values.first.$4;
+      guideX = _x(time, domain) / 100 * rect.width;
+    }
+    final flip = guideX > rect.width / 2;
+    final edge = flip ? rect.width - guideX + 12 : guideX + 12;
+    setState(() => _hover = _Hover(localX: guideX, flip: flip, edge: edge, time: time, values: values));
   }
+}
+
+String _linePoints(List<ChartPoint> points, _Domain domain) {
+  return points
+      .map((point) {
+        final x = _x(point.time, domain);
+        final y = _y(point.value, domain);
+        return '${x.toStringAsFixed(2)},${y.toStringAsFixed(2)}';
+      })
+      .join(' ');
+}
+
+String _areaPoints(List<ChartPoint> points, _Domain domain) {
+  final firstX = _x(points.first.time, domain).toStringAsFixed(2);
+  final lastX = _x(points.last.time, domain).toStringAsFixed(2);
+  return '${_linePoints(points, domain)} $lastX,100 $firstX,100';
 }
 
 extension type _PointerPoint(JSObject _) implements JSObject {
@@ -298,18 +385,33 @@ extension type _PointerPoint(JSObject _) implements JSObject {
 }
 
 class _Hover {
-  const _Hover({required this.localX, required this.flip, required this.edge, required this.time, required this.values});
+  const _Hover({
+    required this.localX,
+    required this.flip,
+    required this.edge,
+    required this.time,
+    required this.values,
+  });
 
   final double localX;
   final bool flip;
   final double edge;
   final DateTime time;
-  final List<(String, String, double)> values;
+  final List<(String, String, double, DateTime)> values;
 }
 
 class _Domain {
-  const _Domain({required this.minX, required this.maxX, required this.minY, required this.maxY});
+  const _Domain({
+    required this.startTime,
+    required this.endTime,
+    required this.minX,
+    required this.maxX,
+    required this.minY,
+    required this.maxY,
+  });
 
+  final DateTime startTime;
+  final DateTime endTime;
   final double minX;
   final double maxX;
   final double minY;
@@ -318,21 +420,22 @@ class _Domain {
 
 _Domain _domain(List<ChartSeries> series, double? fixedMin, double? fixedMax, bool padFlat) {
   final points = series.expand((series) => series.points).toList();
-  var minX = points.first.time.millisecondsSinceEpoch.toDouble();
-  var maxX = minX;
+  var startTime = points.first.time;
+  var endTime = startTime;
   var minY = points.first.value;
   var maxY = minY;
   for (final point in points) {
-    final x = point.time.millisecondsSinceEpoch.toDouble();
-    minX = math.min(minX, x);
-    maxX = math.max(maxX, x);
+    if (point.time.isBefore(startTime)) startTime = point.time;
+    if (point.time.isAfter(endTime)) endTime = point.time;
     minY = math.min(minY, point.value);
     maxY = math.max(maxY, point.value);
   }
-  if (minX == maxX) {
-    minX -= 3600000;
-    maxX += 3600000;
+  if (startTime == endTime) {
+    startTime = startTime.subtract(const Duration(hours: 1));
+    endTime = endTime.add(const Duration(hours: 1));
   }
+  final minX = startTime.millisecondsSinceEpoch.toDouble();
+  final maxX = endTime.millisecondsSinceEpoch.toDouble();
   if (fixedMin != null && fixedMax != null) {
     minY = fixedMin;
     maxY = fixedMax;
@@ -346,7 +449,7 @@ _Domain _domain(List<ChartSeries> series, double? fixedMin, double? fixedMax, bo
     minY -= 1;
     maxY += 1;
   }
-  return _Domain(minX: minX, maxX: maxX, minY: minY, maxY: maxY);
+  return _Domain(startTime: startTime, endTime: endTime, minX: minX, maxX: maxX, minY: minY, maxY: maxY);
 }
 
 double _x(DateTime time, _Domain domain) {

@@ -190,7 +190,7 @@ const libraryLicenses = [
     license: 'Apache-2.0',
     href: 'https://github.com/google/material-design-icons',
   ),
-  LibraryLicense(name: 'Roboto', license: 'Apache-2.0', href: 'https://github.com/googlefonts/roboto'),
+  LibraryLicense(name: 'Inter', license: 'OFL-1.1', href: 'https://github.com/rsms/inter'),
 ];
 
 class LicensesButton extends StatelessComponent {

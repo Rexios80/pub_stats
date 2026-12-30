@@ -133,7 +133,20 @@ class AppController {
     final source = _namesByPrefix[query[0].toLowerCase()];
     if (source == null) return const [];
     final lower = query.toLowerCase();
-    return source.where((name) => name.startsWith(lower)).take(5);
+    final results = <String>[];
+    var hasExact = false;
+    for (final name in source) {
+      if (name == lower) {
+        hasExact = true;
+      } else if (name.startsWith(lower) && results.length < 5) {
+        results.add(name);
+      }
+      if (hasExact && results.length >= 4) break;
+    }
+    if (hasExact) {
+      return [lower, ...results.take(4)];
+    }
+    return results;
   }
 
   void ensureNames() {

@@ -79,19 +79,32 @@ class TopBar extends StatelessComponent {
   @override
   Component build(BuildContext context) {
     final controller = AppScope.of(context);
-    final onAlerts = RouteState.maybeOf(context)?.location.startsWith('/alerts') ?? false;
+    final location = RouteState.maybeOf(context)?.location;
+    final path = location == null ? null : Uri.tryParse(location)?.path;
+    final onHome = path == '/';
+    final onAlerts = path?.startsWith('/alerts') ?? false;
     return header(
       classes: 'top',
       [
         div(
           classes: 'top-bar',
           [
-            const Link(
-              to: '/',
-              classes: 'brand',
-              children: [
-                img(src: 'images/logo.svg', alt: '', width: 75, height: 71),
-                span([.text('pubstats')]),
+            div(
+              classes: 'brand-group',
+              [
+                const Link(
+                  to: '/',
+                  classes: 'brand',
+                  children: [
+                    img(src: 'images/logo.svg', alt: '', width: 36, height: 36),
+                    span([.text('pubstats')]),
+                  ],
+                ),
+                if (onHome)
+                  p(
+                    classes: 'tagline',
+                    [.text('Dart and Flutter package stats from pub.dev, tracked over time')],
+                  ),
               ],
             ),
             div(
@@ -189,13 +202,8 @@ class _ToolsState extends State<Tools> {
   Component build(BuildContext context) {
     final controller = AppScope.of(context);
     final typed = _query.trim();
-    final suggestions = typed.isEmpty
-        ? const <String>[]
-        : <String>[
-            typed,
-            for (final name in controller.complete(typed))
-              if (name != typed) name,
-          ];
+    final suggestions = typed.isEmpty ? const <String>[] : controller.complete(typed).toList();
+    final showEmpty = _open && typed.isNotEmpty && controller.namesReady && suggestions.isEmpty;
     final active = suggestions.isEmpty ? 0 : _active.clamp(0, suggestions.length - 1);
     return div(
       classes: component.stuck ? 'tools stuck' : 'tools',
@@ -276,32 +284,39 @@ class _ToolsState extends State<Tools> {
                 ),
               ],
             ),
-            if (_open && suggestions.isNotEmpty)
+            if ((_open && suggestions.isNotEmpty) || showEmpty)
               div(
                 classes: 'suggestions',
-                attributes: {'role': 'listbox'},
+                attributes: showEmpty ? const {} : const {'role': 'listbox'},
                 [
-                  for (var i = 0; i < suggestions.length; i++)
+                  if (showEmpty)
                     div(
-                      classes: i == active ? 'suggestion active' : 'suggestion',
-                      attributes: {'role': 'option', 'aria-selected': '${i == active}'},
-                      [
-                        button(
-                          type: ButtonType.button,
-                          events: {'mousedown': (event) => event.preventDefault()},
-                          onClick: () => _openPackage(suggestions[i]),
-                          [.text(suggestions[i])],
-                        ),
-                        if (_currentPackages(context).isNotEmpty)
+                      classes: 'suggestion-empty',
+                      attributes: {'role': 'status'},
+                      [.text('No packages found')],
+                    )
+                  else
+                    for (var i = 0; i < suggestions.length; i++)
+                      div(
+                        classes: i == active ? 'suggestion active' : 'suggestion',
+                        attributes: {'role': 'option', 'aria-selected': '${i == active}'},
+                        [
                           button(
-                            classes: 'compare',
                             type: ButtonType.button,
                             events: {'mousedown': (event) => event.preventDefault()},
-                            onClick: () => _openPackage(suggestions[i], compare: true),
-                            [.text('Compare')],
+                            onClick: () => _openPackage(suggestions[i]),
+                            [.text(suggestions[i])],
                           ),
-                      ],
-                    ),
+                          if (_currentPackages(context).isNotEmpty)
+                            button(
+                              classes: 'compare',
+                              type: ButtonType.button,
+                              events: {'mousedown': (event) => event.preventDefault()},
+                              onClick: () => _openPackage(suggestions[i], compare: true),
+                              [.text('Compare')],
+                            ),
+                        ],
+                      ),
                 ],
               ),
           ],

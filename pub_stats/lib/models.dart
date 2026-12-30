@@ -1,17 +1,17 @@
 import 'package:pub_stats_core/pub_stats_core.dart';
 
 const chartColors = [
-  '#5AB3F0',
-  '#8884d8',
-  '#82ca9d',
-  '#ffc658',
-  '#d0ed57',
-  '#ffa726',
-  '#ec407a',
-  '#ab47bc',
-  '#26a69a',
-  '#8d6e63',
-  '#bdbdbd',
+  '#54C5F8',
+  '#A78BFA',
+  '#34D399',
+  '#FBBF24',
+  '#FB7185',
+  '#FB923C',
+  '#2DD4BF',
+  '#C084FC',
+  '#60A5FA',
+  '#A3E635',
+  '#94A3B8',
 ];
 
 enum TimeSpan {

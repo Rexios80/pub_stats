@@ -38,8 +38,12 @@ class _AppState extends State<App> {
         ShellRoute(
           builder: (context, state, child) => Shell(controller: _controller, child: child),
           routes: [
-            Route(path: '/', title: 'pubstats', builder: (context, state) => const Home()),
-            Route(path: '/packages/:packages', title: 'pubstats', builder: (context, state) => const Home()),
+            Route(
+              path: '/',
+              title: 'pubstats · Dart and Flutter package stats',
+              builder: (context, state) => const Home(),
+            ),
+            Route(path: '/packages/:packages', builder: (context, state) => const Home()),
             Route(path: '/alerts', title: 'Alerts · pubstats', builder: (context, state) => const AlertsPage()),
           ],
         ),
